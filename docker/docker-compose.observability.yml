@@ -1,0 +1,100 @@
+services:
+  alloy:
+    image: grafana/alloy:latest
+    container_name: alloy
+    ports:
+      - "4319:4317" # OTLP gRPC (changed to avoid conflict)
+      - "4320:4318" # OTLP HTTP (changed to avoid conflict)
+      - "8888:8888" # Alloy UI
+    volumes:
+      - ../observability/alloy/config.alloy.hcl:/etc/alloy/config.alloy.hcl
+    environment:
+      - LANGFUSE_PUBLIC_KEY=${LANGFUSE_PUBLIC_KEY}
+      - LANGFUSE_SECRET_KEY=${LANGFUSE_SECRET_KEY}
+      - LANGFUSE_OTEL_ENDPOINT=${LANGFUSE_OTEL_ENDPOINT:-https://cloud.langfuse.com/api/public/otel}
+    command:
+      [
+        "run",
+        "--server.http.listen-addr=0.0.0.0:8888",
+        "/etc/alloy/config.alloy.hcl",
+      ]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - observability
+
+  # LGTM Stack - Loki (Logs)
+  loki:
+    image: grafana/loki:2.9.0
+    container_name: loki
+    ports:
+      - "3100:3100"
+    volumes:
+      - loki-data:/loki
+      - ../observability/loki/loki.yaml:/etc/loki/local-config.yaml:ro
+    command: -config.file=/etc/loki/local-config.yaml
+    networks:
+      - observability
+
+  # LGTM Stack - Prometheus (Metrics)
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ../observability/prometheus/prometheus.yaml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.console.libraries=/etc/prometheus/console_libraries"
+      - "--web.console.templates=/etc/prometheus/consoles"
+      - "--storage.tsdb.retention.time=200h"
+      - "--web.enable-lifecycle"
+      - "--web.enable-remote-write-receiver"
+    networks:
+      - observability
+
+  # LGTM Stack - Tempo (Traces)
+  tempo:
+    image: grafana/tempo:2.2.0
+    container_name: tempo
+    ports:
+      - "3200:3200" # Tempo
+      - "9095:9095" # Tempo metrics
+      - "4317:4317" # OTLP gRPC
+      - "4318:4318" # OTLP HTTP
+    volumes:
+      - tempo-data:/tmp/tempo
+      - ../observability/tempo/tempo.yaml:/etc/tempo.yaml:ro
+      - ../observability/tempo/tempo-overrides.yaml:/etc/tempo-overrides.yaml:ro
+    command: -config.file=/etc/tempo.yaml
+    networks:
+      - observability
+
+  # LGTM Stack - Grafana (Visualization)
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ../observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    networks:
+      - observability
+
+volumes:
+  loki-data:
+  prometheus-data:
+  tempo-data:
+  grafana-data:
+
+networks:
+  observability:
+    driver: bridge
