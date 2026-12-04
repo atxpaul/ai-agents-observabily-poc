@@ -9,6 +9,8 @@ from opentelemetry import trace
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
+from src.config import Config
+from src.llm import get_llm
 from src.main import app
 
 CASES = Path(__file__).resolve().parents[1] / "examples"
@@ -103,3 +105,30 @@ class InvoiceReviewTests(unittest.TestCase):
         attributes = repr([span.attributes for span in spans.values()])
         for value in ("INV-101", "PO-100", "GR-100", "FILTER-A", "12.50"):
             self.assertNotIn(value, attributes)
+
+
+class ModelProviderTests(unittest.TestCase):
+    def setUp(self):
+        get_llm.cache_clear()
+        self.addCleanup(get_llm.cache_clear)
+
+    def test_ollama_uses_its_own_endpoint_and_needs_no_openai_key(self):
+        with patch.multiple(
+            Config, LLM_PROVIDER="ollama", OPENAI_API_KEY=None,
+            MODEL_NAME="qwen2.5:0.5b", OLLAMA_BASE_URL="http://127.0.0.1:11434/v1",
+        ), patch("src.llm.ChatOpenAI") as factory:
+            self.assertIs(get_llm(), factory.return_value)
+
+        args = factory.call_args.kwargs
+        self.assertEqual(args["base_url"], "http://127.0.0.1:11434/v1")
+        self.assertEqual(args["model"], "qwen2.5:0.5b")
+        self.assertEqual(args["api_key"], "ollama")
+        self.assertFalse(args["use_responses_api"])
+
+    def test_openai_remains_available(self):
+        with patch.multiple(
+            Config, LLM_PROVIDER="openai", OPENAI_API_KEY="test-key", MODEL_NAME="gpt-4o-mini",
+        ), patch("src.llm.ChatOpenAI") as factory:
+            self.assertIs(get_llm(), factory.return_value)
+
+        factory.assert_called_once_with(model="gpt-4o-mini", timeout=15, max_retries=1)

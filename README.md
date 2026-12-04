@@ -79,7 +79,37 @@ docker compose -f docker/docker-compose.observability.yml up -d alloy
 
 Use the OTLP endpoint for your Langfuse region. Langfuse export is disabled by default. Once enabled, submit a fresh example and search its trace ID in Langfuse. The trace shows each agent and tool call plus the reviewer's summary generation.
 
-To enable model-generated summaries, start the API with `LLM_PROVIDER=openai` and an `OPENAI_API_KEY` supplied through the environment. `MODEL_NAME` defaults to `gpt-4o-mini`. The app uses a built-in summary when the model call fails. The simulated model runs locally and reports no token usage. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to override the default OTLP/HTTP endpoint at `http://127.0.0.1:4320`.
+Set `OTEL_EXPORTER_OTLP_ENDPOINT` to override the default OTLP/HTTP endpoint at `http://127.0.0.1:4320`.
+
+## Choose a model provider
+
+Model choice and telemetry routing are independent. The reconciliation and decision rules always run in the API process. The provider generates the final summary from the decision and aggregated check codes.
+
+| `LLM_PROVIDER` | Summary provider | Default model |
+| --- | --- | --- |
+| `stub` (default) | Built-in summaries with no server or API key. | — |
+| `ollama` | A local Ollama server, using its OpenAI-compatible chat endpoint. | `qwen2.5:0.5b` |
+| `openai` | OpenAI, using `OPENAI_API_KEY` from the environment. | `gpt-4o-mini` |
+
+### Run Ollama locally
+
+Use an existing Ollama server, or start the optional Compose service:
+
+```bash
+docker compose -f docker/docker-compose.observability.yml --profile ollama up -d --wait ollama
+docker compose -f docker/docker-compose.observability.yml --profile ollama exec \
+  -e OLLAMA_HOST=127.0.0.1:11434 ollama ollama pull qwen2.5:0.5b
+```
+
+If Ollama is installed directly on the host, run the same `ollama pull qwen2.5:0.5b` with its CLI. Download the model once before running the API. Compose stores models in a persistent volume and binds Ollama to loopback on port 11434.
+
+```bash
+LLM_PROVIDER=ollama uv run --locked uvicorn src.main:app --host 0.0.0.0 --port 8765
+```
+
+Use `MODEL_NAME` to select another model installed in Ollama. Override `OLLAMA_BASE_URL` if Ollama is listening elsewhere, including the `/v1` path. Its default is `http://127.0.0.1:11434/v1`. No OpenAI key is needed. The Ollama service and the local or hosted Langfuse options can be used together.
+
+To use OpenAI, set `LLM_PROVIDER=openai` and supply `OPENAI_API_KEY`. The app uses the built-in summary if the selected provider call fails, and records the error on the generation span. The stub reports no token usage.
 
 ## Tests
 

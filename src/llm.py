@@ -36,15 +36,29 @@ class StubLLM(BaseChatModel):
 def get_llm() -> BaseChatModel:
     if Config.LLM_PROVIDER == "stub":
         return StubLLM()
+    if Config.LLM_PROVIDER == "ollama":
+        if not Config.OLLAMA_BASE_URL.strip():
+            raise RuntimeError("OLLAMA_BASE_URL must point to Ollama's OpenAI-compatible /v1 endpoint")
+        return ChatOpenAI(
+            model=Config.MODEL_NAME,
+            base_url=Config.OLLAMA_BASE_URL,
+            api_key="ollama",
+            use_responses_api=False,
+            temperature=0,
+            # Ollama's compatibility endpoint reads max_tokens.
+            extra_body={"max_tokens": 128},
+            timeout=120,
+            max_retries=0,
+        )
     if Config.LLM_PROVIDER == "openai" and Config.OPENAI_API_KEY:
         return ChatOpenAI(model=Config.MODEL_NAME, timeout=15, max_retries=1)
-    raise RuntimeError("Set LLM_PROVIDER=stub or configure OpenAI with OPENAI_API_KEY")
+    raise RuntimeError("Set LLM_PROVIDER to stub, ollama, or openai (requires OPENAI_API_KEY)")
 
 
 def summarize_review(disposition: str, checks: dict[str, int]) -> str:
     model = get_llm()
     provider = Config.LLM_PROVIDER
-    model_name = Config.MODEL_NAME if provider == "openai" else "invoice-review-stub"
+    model_name = "invoice-review-stub" if provider == "stub" else Config.MODEL_NAME
     data = json.dumps({"disposition": disposition, "checks": checks}, sort_keys=True)
     with observation("review.generate_summary", "generation") as span:
         span.set_attribute("gen_ai.provider.name", provider)

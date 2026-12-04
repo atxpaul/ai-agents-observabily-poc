@@ -35,6 +35,21 @@ x-langfuse-environment: &langfuse-environment
   LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: langfuse-local
   LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${LANGFUSE_LOCAL_STORAGE_PASSWORD:-demo-object-storage}
 services:
+  ollama:
+    profiles: [ollama]
+    image: ollama/ollama:0.13.5@sha256:2c9595c555fd70a28363489ac03bd5bf9e7c5bdf2890373c3a830ffd7252ce6d
+    environment:
+      OLLAMA_NO_CLOUD: '1'
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "env", "OLLAMA_HOST=127.0.0.1:11434", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
   alloy:
     image: grafana/alloy@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
     container_name: alloy
@@ -241,6 +256,7 @@ services:
           bucket --head
 
 volumes:
+  ollama-models:
   loki-data:
   prometheus-data:
   tempo-data:
