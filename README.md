@@ -23,7 +23,7 @@ From a second terminal:
 
 ```bash
 curl -fsS http://localhost:8765/health
-for example in matched discrepancy missing_receipt; do
+for example in matched discrepancy multi_line_discrepancy missing_receipt; do
   curl -fsS http://localhost:8765/run \
     -H 'Content-Type: application/json' --data-binary "@examples/$example.json"
   printf '\n'
@@ -34,6 +34,7 @@ done
 | --- | --- | --- |
 | [Matched invoice](examples/matched.json) | `matched` | All ten units match across the three documents. |
 | [Quantity discrepancy](examples/discrepancy.json) | `manual_review` | The invoice bills ten units and the receipt lists eight. |
+| [Multi-line discrepancy](examples/multi_line_discrepancy.json) | `manual_review` | One line exceeds the received quantity, another has a price discrepancy, and the third matches. |
 | [Missing receipt](examples/missing_receipt.json) | `missing_documents` | The invoice needs a receipt before review can finish. |
 
 `POST /run` now accepts an invoice request in place of the old `goal` payload. See `/docs` for the request schema. Each response includes a `trace_id`, a disposition, findings, document references and a summary.
@@ -117,4 +118,4 @@ To use OpenAI, set `LLM_PROVIDER=openai` and supply `OPENAI_API_KEY`. The app us
 LLM_PROVIDER=stub uv run --locked python -m unittest discover -s tests -v
 ```
 
-The tests cover the three demo cases, partial deliveries, exact price comparison, validation, model failure and the trace hierarchy with document data omitted. GitHub Actions runs the same suite using the locked dependencies.
+The tests cover the demo cases, partial deliveries, exact price comparison, validation, model failure and the trace hierarchy with document data omitted. GitHub Actions runs the same suite using the locked dependencies.

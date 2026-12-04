@@ -50,6 +50,20 @@ class InvoiceReviewTests(unittest.TestCase):
         self.assertEqual(finding["check"], "quantity_exceeds_receipt")
         self.assertEqual([item["document_id"] for item in finding["evidence"]], ["INV-101", "GR-100"])
 
+    def test_multi_line_discrepancies_reference_the_correct_skus_and_documents(self):
+        result = self.review(self.request_data("multi_line_discrepancy"))
+        self.assertEqual(result["disposition"], "manual_review")
+        findings = [
+            (finding["check"], [
+                (item["document_id"], item["sku"]) for item in finding["evidence"]
+            ])
+            for finding in result["findings"]
+        ]
+        self.assertCountEqual(findings, [
+            ("quantity_exceeds_receipt", [("INV-200", "FILTER-A"), ("GR-200", "FILTER-A")]),
+            ("unit_price_mismatch", [("INV-200", "GASKET-B"), ("PO-200", "GASKET-B")]),
+        ])
+
     def test_missing_receipt_is_not_a_match(self):
         result = self.review(self.request_data("missing_receipt"))
         self.assertEqual(result["disposition"], "missing_documents")

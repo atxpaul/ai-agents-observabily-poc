@@ -1,0 +1,29 @@
+{
+  "invoice": {
+    "id": "INV-200",
+    "currency": "EUR",
+    "lines": [
+      {"sku": "FILTER-A", "quantity": 10, "unit_price": "12.50"},
+      {"sku": "GASKET-B", "quantity": 4, "unit_price": "6.25"},
+      {"sku": "CLAMP-C", "quantity": 6, "unit_price": "3.20"}
+    ]
+  },
+  "purchase_order": {
+    "id": "PO-200",
+    "currency": "EUR",
+    "allow_partial_delivery": true,
+    "lines": [
+      {"sku": "CLAMP-C", "quantity": 6, "unit_price": "3.20"},
+      {"sku": "FILTER-A", "quantity": 10, "unit_price": "12.50"},
+      {"sku": "GASKET-B", "quantity": 4, "unit_price": "5.75"}
+    ]
+  },
+  "receipt": {
+    "id": "GR-200",
+    "lines": [
+      {"sku": "GASKET-B", "quantity": 4},
+      {"sku": "CLAMP-C", "quantity": 6},
+      {"sku": "FILTER-A", "quantity": 8}
+    ]
+  }
+}
