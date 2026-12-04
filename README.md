@@ -38,11 +38,37 @@ done
 
 `POST /run` now accepts an invoice request in place of the old `goal` payload. See `/docs` for the request schema. Each response includes a `trace_id`, a disposition, findings, document references and a summary.
 
+## Run Langfuse locally
+
+Enable the optional Compose profile with the demo environment file:
+
+```bash
+docker compose --env-file docker/langfuse.local.env.example \
+  -f docker/docker-compose.observability.yml up -d --wait --wait-timeout 180
+```
+
+This starts the Langfuse web app and worker, PostgreSQL, Redis, ClickHouse and RustFS (S3-compatible storage). Compose creates the event bucket and Langfuse provisions the **Invoice Review** project on first boot. Alloy uses the project's demo keys and the internal OTLP endpoint at `http://langfuse-web:3000/api/public/otel`.
+
+Open `http://localhost:3001` and sign in with `demo@example.test` / `invoice-review-demo`. The bundled credentials are for synthetic data on this loopback-only demo. Grafana remains on port 3000. Use `LANGFUSE_LOCAL_PORT` to change the Langfuse host port. Storage services are reachable only within Docker.
+
+Run the API and submit an example as above. After ingestion, search for the response's `trace_id` in Langfuse and Tempo. Allow a short delay for Alloy's batch and Langfuse's worker.
+
+To stop both stacks while keeping their data:
+
+```bash
+docker compose --env-file docker/langfuse.local.env.example \
+  -f docker/docker-compose.observability.yml down
+```
+
 ## Explore the same run in LGTM and Langfuse
 
 Open the **Invoice review agents** dashboard in Grafana for API latency, decisions and model metrics. Use the response's `trace_id` in Tempo and to search correlated Loki logs. Prometheus receives application metrics via Alloy. The app also exposes `/metrics`.
 
 Alloy sends operational traces, logs and metrics to LGTM. The optional Langfuse exporter sends the marked request, workflow, agent, tool and generation spans. Both destinations share a trace ID. The spans report the types of documents checked, check codes, the disposition and model usage when reported by the provider. Document IDs, SKUs and prices stay in the API request and response. The model receives only the disposition and aggregated check codes.
+
+### Use a hosted Langfuse project
+
+Start Alloy without the local profile's environment file and supply the hosted project's endpoint and keys:
 
 ```bash
 export LANGFUSE_ENABLED=true

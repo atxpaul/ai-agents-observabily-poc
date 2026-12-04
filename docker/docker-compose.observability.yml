@@ -1,6 +1,39 @@
 x-local-network: &local-network
-  NO_PROXY: localhost,127.0.0.1,alloy,tempo,loki,prometheus,grafana,host.docker.internal,${OBSERVABILITY_SUBNET:-172.28.247.0/24}
-  no_proxy: localhost,127.0.0.1,alloy,tempo,loki,prometheus,grafana,host.docker.internal,${OBSERVABILITY_SUBNET:-172.28.247.0/24}
+  NO_PROXY: localhost,127.0.0.1,alloy,tempo,loki,prometheus,grafana,langfuse-web,langfuse-postgres,langfuse-redis,langfuse-clickhouse,langfuse-storage,host.docker.internal,${OBSERVABILITY_SUBNET:-172.28.247.0/24}
+  no_proxy: localhost,127.0.0.1,alloy,tempo,loki,prometheus,grafana,langfuse-web,langfuse-postgres,langfuse-redis,langfuse-clickhouse,langfuse-storage,host.docker.internal,${OBSERVABILITY_SUBNET:-172.28.247.0/24}
+x-langfuse: &langfuse
+  profiles: [langfuse]
+  networks: [observability]
+x-langfuse-dependencies: &langfuse-dependencies
+  langfuse-postgres:
+    condition: service_healthy
+  langfuse-redis:
+    condition: service_healthy
+  langfuse-clickhouse:
+    condition: service_healthy
+  langfuse-storage-init:
+    condition: service_completed_successfully
+x-langfuse-environment: &langfuse-environment
+  <<: *local-network
+  NEXTAUTH_URL: http://localhost:${LANGFUSE_LOCAL_PORT:-3001}
+  DATABASE_URL: postgresql://langfuse:${LANGFUSE_LOCAL_DB_PASSWORD:-demo-postgres}@langfuse-postgres:5432/langfuse
+  SALT: ${LANGFUSE_LOCAL_SALT:-invoice-demo-salt}
+  ENCRYPTION_KEY: ${LANGFUSE_LOCAL_ENCRYPTION_KEY:-0000000000000000000000000000000000000000000000000000000000000000}
+  TELEMETRY_ENABLED: 'false'
+  CLICKHOUSE_MIGRATION_URL: clickhouse://langfuse-clickhouse:9000
+  CLICKHOUSE_URL: http://langfuse-clickhouse:8123
+  CLICKHOUSE_USER: langfuse
+  CLICKHOUSE_PASSWORD: ${LANGFUSE_LOCAL_CLICKHOUSE_PASSWORD:-demo-clickhouse}
+  CLICKHOUSE_CLUSTER_ENABLED: 'false'
+  REDIS_HOST: langfuse-redis
+  REDIS_PORT: '6379'
+  REDIS_AUTH: ${LANGFUSE_LOCAL_REDIS_PASSWORD:-demo-redis}
+  LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_EVENT_UPLOAD_REGION: us-east-1
+  LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://langfuse-storage:9000
+  LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: 'true'
+  LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: langfuse-local
+  LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${LANGFUSE_LOCAL_STORAGE_PASSWORD:-demo-object-storage}
 services:
   alloy:
     image: grafana/alloy@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
@@ -13,10 +46,10 @@ services:
       - ../observability/alloy/config.alloy.hcl:/etc/alloy/config.alloy.hcl:ro
     environment:
       <<: *local-network
-      LANGFUSE_ENABLED: ${LANGFUSE_ENABLED:-false}
-      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-disabled}
-      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-disabled}
-      LANGFUSE_OTEL_ENDPOINT: ${LANGFUSE_OTEL_ENDPOINT:-https://cloud.langfuse.com/api/public/otel}
+      LANGFUSE_ENABLED: ${LANGFUSE_LOCAL_ENABLED:-${LANGFUSE_ENABLED:-false}}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_LOCAL_PUBLIC_KEY:-${LANGFUSE_PUBLIC_KEY:-disabled}}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_LOCAL_SECRET_KEY:-${LANGFUSE_SECRET_KEY:-disabled}}
+      LANGFUSE_OTEL_ENDPOINT: ${LANGFUSE_LOCAL_OTEL_ENDPOINT:-${LANGFUSE_OTEL_ENDPOINT:-https://cloud.langfuse.com/api/public/otel}}
     command:
       [
         "run",
@@ -101,11 +134,121 @@ services:
     networks:
       - observability
 
+
+  langfuse-web:
+    <<: *langfuse
+    image: langfuse/langfuse:3@sha256:314f4d79d6761299e4299dc646943f01bfabbc1daff286ab818245549aa5e9d6
+    depends_on: *langfuse-dependencies
+    ports:
+      - "127.0.0.1:${LANGFUSE_LOCAL_PORT:-3001}:3000"
+    environment:
+      <<: *langfuse-environment
+      NEXTAUTH_SECRET: ${LANGFUSE_LOCAL_AUTH_SECRET:-invoice-demo-auth-not-for-production}
+      LANGFUSE_INIT_ORG_ID: invoice-demo
+      LANGFUSE_INIT_ORG_NAME: Invoice Demo
+      LANGFUSE_INIT_PROJECT_ID: invoice-review
+      LANGFUSE_INIT_PROJECT_NAME: Invoice Review
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_LOCAL_PUBLIC_KEY:-}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_LOCAL_SECRET_KEY:-}
+      LANGFUSE_INIT_USER_EMAIL: ${LANGFUSE_LOCAL_USER_EMAIL:-demo@example.test}
+      LANGFUSE_INIT_USER_NAME: Invoice Demo
+      LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_LOCAL_USER_PASSWORD:-invoice-review-demo}
+      LANGFUSE_DISABLE_SIGNUP: 'true'
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/public/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 30s
+
+  langfuse-worker:
+    <<: *langfuse
+    image: langfuse/langfuse-worker:3@sha256:02c87eda9a9c6be5b3bf9a78041db86f06bad568d9dd434be3b3c1159f8d0579
+    depends_on: *langfuse-dependencies
+    environment: *langfuse-environment
+
+  langfuse-postgres:
+    <<: *langfuse
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    environment:
+      POSTGRES_USER: langfuse
+      POSTGRES_PASSWORD: ${LANGFUSE_LOCAL_DB_PASSWORD:-demo-postgres}
+      POSTGRES_DB: langfuse
+    volumes:
+      - langfuse-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "langfuse", "-d", "langfuse"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  langfuse-redis:
+    <<: *langfuse
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    environment:
+      REDISCLI_AUTH: ${LANGFUSE_LOCAL_REDIS_PASSWORD:-demo-redis}
+    command: ["redis-server", "--requirepass", "${LANGFUSE_LOCAL_REDIS_PASSWORD:-demo-redis}", "--maxmemory-policy", "noeviction", "--appendonly", "yes"]
+    volumes:
+      - langfuse-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  langfuse-clickhouse:
+    <<: *langfuse
+    image: clickhouse/clickhouse-server:25.8@sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77
+    user: "101:101"
+    environment:
+      CLICKHOUSE_USER: langfuse
+      CLICKHOUSE_PASSWORD: ${LANGFUSE_LOCAL_CLICKHOUSE_PASSWORD:-demo-clickhouse}
+    volumes:
+      - langfuse-clickhouse-data:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8123/ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  langfuse-storage:
+    <<: *langfuse
+    image: rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    environment:
+      RUSTFS_ACCESS_KEY: langfuse-local
+      RUSTFS_SECRET_KEY: ${LANGFUSE_LOCAL_STORAGE_PASSWORD:-demo-object-storage}
+      RUSTFS_CONSOLE_ENABLE: 'false'
+    volumes:
+      - langfuse-storage-data:/data
+
+  langfuse-storage-init:
+    <<: *langfuse
+    image: curlimages/curl:8.17.0@sha256:935d9100e9ba842cdb060de42472c7ca90cfe9a7c96e4dacb55e79e560b3ff40
+    depends_on:
+      langfuse-storage:
+        condition: service_started
+    environment:
+      <<: *local-network
+      STORAGE_PASSWORD: ${LANGFUSE_LOCAL_STORAGE_PASSWORD:-demo-object-storage}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        bucket() {
+          curl --silent --show-error --fail --aws-sigv4 aws:amz:us-east-1:s3             --user "langfuse-local:$$STORAGE_PASSWORD" "$$@" http://langfuse-storage:9000/langfuse
+        }
+        bucket --head --output /dev/null 2>/dev/null ||
+          bucket --request PUT --retry 8 --retry-connrefused --retry-delay 2 ||
+          bucket --head
+
 volumes:
   loki-data:
   prometheus-data:
   tempo-data:
   grafana-data:
+  langfuse-postgres-data:
+  langfuse-redis-data:
+  langfuse-clickhouse-data:
+  langfuse-storage-data:
 
 networks:
   observability:
