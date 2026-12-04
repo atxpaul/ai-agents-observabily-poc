@@ -31,7 +31,7 @@
             "fieldConfig": { "defaults": { "unit": "reqps" } },
             "targets": [
                 {
-                    "expr": "sum(rate(http_requests_total{endpoint=~\"$http_endpoint|.*\"}[$__rate_interval]))"
+                    "expr": "sum(rate(http_requests_total{endpoint=~\"$http_endpoint\"}[$__rate_interval]))"
                 }
             ]
         },
@@ -44,7 +44,7 @@
             "fieldConfig": { "defaults": { "unit": "percent" } },
             "targets": [
                 {
-                    "expr": "sum(rate(http_requests_total{status!~\"2..\",endpoint=~\"$http_endpoint|.*\"}[$__rate_interval])) / clamp_min(sum(rate(http_requests_total{endpoint=~\"$http_endpoint|.*\"}[$__rate_interval])), 1e-9)"
+                    "expr": "sum(rate(http_requests_total{status!~\"2..\",endpoint=~\"$http_endpoint\"}[$__rate_interval])) / clamp_min(sum(rate(http_requests_total{endpoint=~\"$http_endpoint\"}[$__rate_interval])), 1e-9)"
                 }
             ]
         },
@@ -57,7 +57,7 @@
             "fieldConfig": { "defaults": { "unit": "s" } },
             "targets": [
                 {
-                    "expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{endpoint=~\"$http_endpoint|.*\"}[$__rate_interval])) by (le))"
+                    "expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{endpoint=~\"$http_endpoint\"}[$__rate_interval])) by (le))"
                 }
             ]
         },
@@ -69,7 +69,7 @@
             "datasource": { "type": "prometheus", "uid": "${ds}" },
             "targets": [
                 {
-                    "expr": "sum(ai_requests_in_flight{endpoint=~\"$ai_endpoint|.*\"})"
+                    "expr": "sum(ai_requests_in_flight{endpoint=~\"$ai_endpoint\"})"
                 }
             ]
         },
@@ -88,7 +88,7 @@
             "datasource": { "type": "prometheus", "uid": "${ds}" },
             "targets": [
                 {
-                    "expr": "sum(increase(ai_tokens_input_total{provider=~\"$provider|.*\",model=~\"$model|.*\"}[$__range]))"
+                    "expr": "sum(increase(ai_tokens_input_total{provider=~\"$provider\",model=~\"$model\"}[$__range]))"
                 }
             ]
         },
@@ -100,7 +100,7 @@
             "datasource": { "type": "prometheus", "uid": "${ds}" },
             "targets": [
                 {
-                    "expr": "sum(increase(ai_tokens_output_total{provider=~\"$provider|.*\",model=~\"$model|.*\"}[$__range]))"
+                    "expr": "sum(increase(ai_tokens_output_total{provider=~\"$provider\",model=~\"$model\"}[$__range]))"
                 }
             ]
         },
@@ -113,11 +113,11 @@
             "fieldConfig": { "defaults": { "unit": "short" } },
             "targets": [
                 {
-                    "expr": "sum by (model) (rate(ai_tokens_input_total{provider=~\"$provider|.*\",model=~\"$model|.*\"}[$__rate_interval]))",
+                    "expr": "sum by (model) (rate(ai_tokens_input_total{provider=~\"$provider\",model=~\"$model\"}[$__rate_interval]))",
                     "legendFormat": "IN – {{model}}"
                 },
                 {
-                    "expr": "sum by (model) (rate(ai_tokens_output_total{provider=~\"$provider|.*\",model=~\"$model|.*\"}[$__rate_interval]))",
+                    "expr": "sum by (model) (rate(ai_tokens_output_total{provider=~\"$provider\",model=~\"$model\"}[$__rate_interval]))",
                     "legendFormat": "OUT – {{model}}"
                 }
             ]
@@ -131,11 +131,11 @@
             "options": { "displayMode": "basic", "min": 0 },
             "targets": [
                 {
-                    "expr": "sum(increase(ai_tokens_input_total{provider=~\"$provider|.*\",model=~\"$model|.*\"}[15m]))",
+                    "expr": "sum(increase(ai_tokens_input_total{provider=~\"$provider\",model=~\"$model\"}[15m]))",
                     "legendFormat": "Input"
                 },
                 {
-                    "expr": "sum(increase(ai_tokens_output_total{provider=~\"$provider|.*\",model=~\"$model|.*\"}[15m]))",
+                    "expr": "sum(increase(ai_tokens_output_total{provider=~\"$provider\",model=~\"$model\"}[15m]))",
                     "legendFormat": "Output"
                 }
             ]
@@ -156,15 +156,15 @@
             "fieldConfig": { "defaults": { "unit": "s" } },
             "targets": [
                 {
-                    "expr": "histogram_quantile(0.5, sum(rate(ai_request_duration_seconds_bucket{endpoint=~\"$ai_endpoint|.*\"}[$__rate_interval])) by (le))",
+                    "expr": "histogram_quantile(0.5, sum(rate(ai_request_duration_seconds_bucket{endpoint=~\"$ai_endpoint\"}[$__rate_interval])) by (le))",
                     "legendFormat": "p50"
                 },
                 {
-                    "expr": "histogram_quantile(0.95, sum(rate(ai_request_duration_seconds_bucket{endpoint=~\"$ai_endpoint|.*\"}[$__rate_interval])) by (le))",
+                    "expr": "histogram_quantile(0.95, sum(rate(ai_request_duration_seconds_bucket{endpoint=~\"$ai_endpoint\"}[$__rate_interval])) by (le))",
                     "legendFormat": "p95"
                 },
                 {
-                    "expr": "histogram_quantile(0.99, sum(rate(ai_request_duration_seconds_bucket{endpoint=~\"$ai_endpoint|.*\"}[$__rate_interval])) by (le))",
+                    "expr": "histogram_quantile(0.99, sum(rate(ai_request_duration_seconds_bucket{endpoint=~\"$ai_endpoint\"}[$__rate_interval])) by (le))",
                     "legendFormat": "p99"
                 }
             ]
@@ -172,21 +172,13 @@
         {
             "id": 302,
             "type": "timeseries",
-            "title": "Error rates (timeouts / 429 / 5xx)",
+            "title": "Model errors by type",
             "gridPos": { "h": 8, "w": 12, "x": 12, "y": 19 },
             "datasource": { "type": "prometheus", "uid": "${ds}" },
             "targets": [
                 {
-                    "expr": "sum(rate(ai_timeout_total[$__rate_interval]))",
-                    "legendFormat": "Timeouts"
-                },
-                {
-                    "expr": "sum(rate(ai_provider_429_total[$__rate_interval]))",
-                    "legendFormat": "429s"
-                },
-                {
-                    "expr": "sum(rate(ai_provider_5xx_total[$__rate_interval]))",
-                    "legendFormat": "5xx"
+                    "expr": "sum by (error_type) (rate(ai_request_errors_total[$__rate_interval]))",
+                    "legendFormat": "{{error_type}}"
                 }
             ]
         },
@@ -198,7 +190,7 @@
             "datasource": { "type": "prometheus", "uid": "${ds}" },
             "targets": [
                 {
-                    "expr": "sum(rate(ai_request_duration_seconds_bucket{endpoint=~\"$ai_endpoint|.*\"}[$__rate_interval])) by (le)"
+                    "expr": "sum(rate(ai_request_duration_seconds_bucket{endpoint=~\"$ai_endpoint\"}[$__rate_interval])) by (le)"
                 }
             ]
         },
@@ -212,10 +204,10 @@
         {
             "id": 401,
             "type": "table",
-            "title": "Samples – ai_tokens_input_total",
+            "title": "Invoice decisions by outcome",
             "gridPos": { "h": 8, "w": 24, "x": 0, "y": 36 },
             "datasource": { "type": "prometheus", "uid": "${ds}" },
-            "targets": [{ "expr": "ai_tokens_input_total" }]
+            "targets": [{ "expr": "sum by (disposition) (increase(invoice_reviews_total[$__range]))" }]
         }
     ],
     "refresh": "10s",
@@ -277,6 +269,7 @@
         "refresh_intervals": ["5s", "10s", "30s", "1m", "5m", "15m"]
     },
     "timezone": "browser",
-    "title": "AI Agents – Ops & Tokens",
+    "title": "Invoice review agents",
+    "uid": "invoice-review",
     "version": 1
 }

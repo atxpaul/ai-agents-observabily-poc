@@ -1,17 +1,22 @@
+x-local-network: &local-network
+  NO_PROXY: localhost,127.0.0.1,alloy,tempo,loki,prometheus,grafana,host.docker.internal,${OBSERVABILITY_SUBNET:-172.28.247.0/24}
+  no_proxy: localhost,127.0.0.1,alloy,tempo,loki,prometheus,grafana,host.docker.internal,${OBSERVABILITY_SUBNET:-172.28.247.0/24}
 services:
   alloy:
-    image: grafana/alloy:latest
+    image: grafana/alloy@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
     container_name: alloy
     ports:
-      - "4319:4317" # OTLP gRPC (changed to avoid conflict)
-      - "4320:4318" # OTLP HTTP (changed to avoid conflict)
-      - "8888:8888" # Alloy UI
+      - "127.0.0.1:4319:4317" # OTLP gRPC (changed to avoid conflict)
+      - "127.0.0.1:4320:4318" # OTLP HTTP (changed to avoid conflict)
+      - "127.0.0.1:8888:8888" # Alloy UI
     volumes:
-      - ../observability/alloy/config.alloy.hcl:/etc/alloy/config.alloy.hcl
+      - ../observability/alloy/config.alloy.hcl:/etc/alloy/config.alloy.hcl:ro
     environment:
-      - LANGFUSE_PUBLIC_KEY=${LANGFUSE_PUBLIC_KEY}
-      - LANGFUSE_SECRET_KEY=${LANGFUSE_SECRET_KEY}
-      - LANGFUSE_OTEL_ENDPOINT=${LANGFUSE_OTEL_ENDPOINT:-https://cloud.langfuse.com/api/public/otel}
+      <<: *local-network
+      LANGFUSE_ENABLED: ${LANGFUSE_ENABLED:-false}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-disabled}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-disabled}
+      LANGFUSE_OTEL_ENDPOINT: ${LANGFUSE_OTEL_ENDPOINT:-https://cloud.langfuse.com/api/public/otel}
     command:
       [
         "run",
@@ -19,16 +24,17 @@ services:
         "/etc/alloy/config.alloy.hcl",
       ]
     extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - "host.docker.internal:${OBSERVABILITY_APP_HOST:-host-gateway}"
     networks:
       - observability
 
   # LGTM Stack - Loki (Logs)
   loki:
-    image: grafana/loki:2.9.0
+    environment: *local-network
+    image: grafana/loki:2.9.0@sha256:b025a0220f390baaab01578aea2fe0ba677584d9f248c3fe5af15f84dd1de60d
     container_name: loki
     ports:
-      - "3100:3100"
+      - "127.0.0.1:3100:3100"
     volumes:
       - loki-data:/loki
       - ../observability/loki/loki.yaml:/etc/loki/local-config.yaml:ro
@@ -38,10 +44,11 @@ services:
 
   # LGTM Stack - Prometheus (Metrics)
   prometheus:
-    image: prom/prometheus:latest
+    environment: *local-network
+    image: prom/prometheus@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
     container_name: prometheus
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     volumes:
       - ../observability/prometheus/prometheus.yaml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
@@ -58,13 +65,14 @@ services:
 
   # LGTM Stack - Tempo (Traces)
   tempo:
-    image: grafana/tempo:2.2.0
+    environment: *local-network
+    image: grafana/tempo:2.2.0@sha256:0f77cc5f7a3941a903ddaebe8990c82f43b5021b65ec45cdfc7471defce481ca
     container_name: tempo
     ports:
-      - "3200:3200" # Tempo
-      - "9095:9095" # Tempo metrics
-      - "4317:4317" # OTLP gRPC
-      - "4318:4318" # OTLP HTTP
+      - "127.0.0.1:3200:3200" # Tempo
+      - "127.0.0.1:9095:9095" # Tempo metrics
+      - "127.0.0.1:4317:4317" # OTLP gRPC
+      - "127.0.0.1:4318:4318" # OTLP HTTP
     volumes:
       - tempo-data:/tmp/tempo
       - ../observability/tempo/tempo.yaml:/etc/tempo.yaml:ro
@@ -75,17 +83,21 @@ services:
 
   # LGTM Stack - Grafana (Visualization)
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
     container_name: grafana
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     volumes:
       - grafana-data:/var/lib/grafana
       - ../observability/grafana/provisioning:/etc/grafana/provisioning:ro
       - ../observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
     environment:
-      - GF_SECURITY_ADMIN_PASSWORD=admin
-      - GF_USERS_ALLOW_SIGN_UP=false
+      <<: *local-network
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_PLUGINS_PREINSTALL_DISABLED: 'true'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: 'false'
     networks:
       - observability
 
@@ -98,3 +110,6 @@ volumes:
 networks:
   observability:
     driver: bridge
+    ipam:
+      config:
+        - subnet: ${OBSERVABILITY_SUBNET:-172.28.247.0/24}

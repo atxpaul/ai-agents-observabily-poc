@@ -12,7 +12,7 @@ otelcol.processor.batch "default" {
   timeout         = "10s"
   send_batch_size = 1024
   output {
-    traces  = [otelcol.exporter.otlphttp.tempo.input, otelcol.processor.filter.keep_only_genai.input]
+    traces  = [otelcol.exporter.otlphttp.tempo.input, otelcol.processor.filter.langfuse.input]
     metrics = [otelcol.exporter.prometheus.to_prom.input]
     logs    = [otelcol.exporter.loki.to_loki.input]
   }
@@ -22,11 +22,13 @@ otelcol.exporter.prometheus "to_prom" {
   forward_to = [prometheus.remote_write.to_prom.receiver]
 }
 
-otelcol.processor.filter "keep_only_genai" {
+otelcol.processor.filter "langfuse" {
   error_mode = "ignore"
   traces {
     span = [
-      "attributes[\"gen_ai.system\"] == nil",
+      string.format("%q != %q", sys.env("LANGFUSE_ENABLED"), "true"),
+      string.format("%t == false", sys.env("LANGFUSE_PUBLIC_KEY") != "disabled" && sys.env("LANGFUSE_SECRET_KEY") != "disabled"),
+      "attributes[\"langfuse.observation.type\"] == nil",
     ]
   }
   output {
@@ -35,8 +37,8 @@ otelcol.processor.filter "keep_only_genai" {
 }
 
 otelcol.auth.basic "langfuse" {
-  username = env("LANGFUSE_PUBLIC_KEY")
-  password = env("LANGFUSE_SECRET_KEY")
+  username = sys.env("LANGFUSE_PUBLIC_KEY")
+  password = sys.env("LANGFUSE_SECRET_KEY")
 }
 
 otelcol.exporter.otlphttp "tempo" {
@@ -45,7 +47,7 @@ otelcol.exporter.otlphttp "tempo" {
 
 otelcol.exporter.otlphttp "langfuse" {
   client {
-    endpoint = env("LANGFUSE_OTEL_ENDPOINT")
+    endpoint = sys.env("LANGFUSE_OTEL_ENDPOINT")
     auth     = otelcol.auth.basic.langfuse.handler
   }
 }
@@ -60,7 +62,7 @@ loki.write "local" {
 
 prometheus.scrape "targets" {
   targets = [
-    {"__address__" = "host.docker.internal:8000", "__metrics_path__" = "/metrics"},
+    {"__address__" = "host.docker.internal:8765", "__metrics_path__" = "/metrics"},
   ]
   scrape_interval = "15s"
   forward_to = [prometheus.remote_write.to_prom.receiver]

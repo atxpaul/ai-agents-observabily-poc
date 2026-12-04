@@ -7,17 +7,10 @@ rule_files:
   # - "second_rules.yml"
 
 scrape_configs:
-  # Demo metrics
-  # - job_name: 'demo-agent'
-  #   static_configs:
-  #     - targets: ['demo-agent:8000']
-  #   scrape_interval: 10s
-  #   metrics_path: /metrics
-
   # Grafana Alloy metrics
   - job_name: 'grafana-alloy'
     static_configs:
-      - targets: ['grafana-alloy:8888']
+      - targets: ['alloy:8888']
     scrape_interval: 15s
     metrics_path: /metrics
 
@@ -29,7 +22,7 @@ scrape_configs:
   # Tempo metrics
   - job_name: 'tempo'
     static_configs:
-      - targets: ['tempo:9095']
+      - targets: ['tempo:3200']
     scrape_interval: 15s
 
   # Loki metrics

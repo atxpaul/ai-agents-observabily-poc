@@ -1,46 +1,59 @@
+"""One OpenTelemetry pipeline for API, graph, agent, tool and model spans."""
+
 import os
-from typing import Optional
-from opentelemetry import trace, metrics
+from contextlib import contextmanager
+
+from opentelemetry import metrics, trace
+from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
+from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+from opentelemetry.sdk._logs import LoggerProvider
+from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
-from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
-from opentelemetry.sdk.metrics import MeterProvider
-from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
-from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
-from opentelemetry.sdk._logs import LoggerProvider
-from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
-from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
-from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
-from opentelemetry.instrumentation.langchain import LangchainInstrumentor
+
+from src.config import Config
+
+tracer = trace.get_tracer(__name__)
 
 
-def setup_otel(app: Optional[object] = None):
-    service_name = os.getenv("OTEL_SERVICE_NAME", "agentic-demo")
-    resource = Resource.create({"service.name": service_name})
+@contextmanager
+def observation(name: str, kind: str):
+    with tracer.start_as_current_span(
+        name, record_exception=False, set_status_on_exception=False,
+        attributes={"langfuse.observation.type": kind},
+    ) as span:
+        try:
+            yield span
+        except Exception as error:
+            span.set_attribute("error.type", type(error).__name__)
+            span.set_status(trace.StatusCode.ERROR)
+            raise
 
+
+def setup_otel(app):
+    os.environ.setdefault("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4320")
+    resource = Resource.create({
+        "service.name": os.getenv("OTEL_SERVICE_NAME", Config.SERVICE_NAME),
+        "service.version": Config.SERVICE_VERSION,
+        "deployment.environment.name": Config.DEPLOYMENT_ENV,
+    })
     trace_provider = TracerProvider(resource=resource)
     trace.set_tracer_provider(trace_provider)
-    span_exporter = OTLPSpanExporter(endpoint=os.getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", os.getenv(
-        "OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4320") + "/v1/traces"))
-    trace_processor = BatchSpanProcessor(span_exporter)
-    trace_provider.add_span_processor(trace_processor)
+    trace_provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
 
-    metric_reader = PeriodicExportingMetricReader(OTLPMetricExporter(endpoint=os.getenv(
-        "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4320") + "/v1/metrics")))
-    metrics_provider = MeterProvider(
-        resource=resource, metric_readers=[metric_reader])
+    metric_reader = PeriodicExportingMetricReader(OTLPMetricExporter())
+    metrics_provider = MeterProvider(resource=resource, metric_readers=[metric_reader])
     metrics.set_meter_provider(metrics_provider)
 
     logs_provider = LoggerProvider(resource=resource)
-    log_exporter = OTLPLogExporter(endpoint=os.getenv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", os.getenv(
-        "OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4320") + "/v1/logs"))
-    logs_provider.add_log_record_processor(
-        BatchLogRecordProcessor(log_exporter))
+    logs_provider.add_log_record_processor(BatchLogRecordProcessor(OTLPLogExporter()))
 
-    if app:
-        FastAPIInstrumentor.instrument_app(
-            app, excluded_urls="/metrics,/health,/livez,/readyz",)
-    LangchainInstrumentor().instrument()
-
-    return trace_provider, metrics_provider, logs_provider
+    FastAPIInstrumentor.instrument_app(
+        app, excluded_urls="/metrics,/health", exclude_spans=["receive", "send"],
+    )
+    return logs_provider

@@ -1,132 +1,72 @@
-"""FastAPI main application."""
-import time
+"""FastAPI entry point for the invoice review demo."""
+
 import json
-from typing import Dict, Any
-from fastapi import FastAPI, Request, Body
-from fastapi.responses import JSONResponse, Response
+import time
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import Response
 from opentelemetry import trace
-from prometheus_client import Counter, Histogram
+from prometheus_client import CONTENT_TYPE_LATEST, Counter
+
 from src.config import Config
-from src.instrumentation.otel import setup_otel
+from src.graph import graph
 from src.instrumentation.logging import setup_logging
-from src.instrumentation.metrics import setup_prometheus_metrics, get_metrics
-from src.graph import run_agent_graph
+from src.instrumentation.metrics import get_metrics, setup_prometheus_metrics
+from src.instrumentation.otel import observation, setup_otel
+from src.invoice import InvoiceRequest, InvoiceResponse
+from src.llm import get_llm
 
-
-app = FastAPI(title="AI Multi-Agent Demo")
-
-# Setup observability
-trace_provider, metrics_provider, logs_provider = setup_otel(app)
-logger = setup_logging(logs_provider)
+get_llm()  # Validate the configured provider at startup.
+app = FastAPI(title="Multi-agent invoice review")
+logger = setup_logging(setup_otel(app))
 request_counter, request_duration = setup_prometheus_metrics()
-
-tracer = trace.get_tracer(__name__)
+review_counter = Counter("invoice_reviews_total", "Completed invoice reviews", ["disposition"])
 
 
 @app.get("/health")
-async def health():
-    """Health check endpoint."""
+def health():
     return {"status": "healthy", "service": Config.SERVICE_NAME, "version": Config.SERVICE_VERSION}
 
 
 @app.get("/metrics")
-async def metrics_endpoint():
-    """Prometheus metrics endpoint."""
-    return Response(content=get_metrics(), media_type="text/plain")
+def metrics_endpoint():
+    return Response(content=get_metrics(), headers={"Content-Type": CONTENT_TYPE_LATEST})
 
 
-@app.post("/run")
-async def run(payload: Dict[str, Any] = Body(...)):
-    start_time = time.time()
-
-    with tracer.start_as_current_span("api.run") as span:
-        goal = payload.get("goal", "No goal provided")
-        user_id = payload.get("user_id", "anonymous")
-        session_id = payload.get("session_id", "default")
-
-        trace_id = format(span.get_span_context().trace_id, '032x')
-
-        span.set_attribute("gen_ai.system", "app")
-
-        input_json = json.dumps(payload, ensure_ascii=False)[:8000]
-        span.set_attribute("gen_ai.input_messages", input_json)
-        span.set_attribute("input", input_json)
-        span.set_attribute("langfuse.trace.input", input_json)
-
-        span.set_attribute("langfuse.user.id", user_id)
-        span.set_attribute("langfuse.session.id", session_id)
-        span.set_attribute("api.goal", goal[:100])
-
-        logger.info("Starting agent execution", extra={
-            "trace_id": trace_id,
-            "goal": goal[:50],
-            "user_id": user_id
-        })
-
+@app.post("/run", response_model=InvoiceResponse)
+def run(payload: InvoiceRequest) -> InvoiceResponse:
+    started = time.monotonic()
+    status = "500"
+    # Retain the HTTP parent when the collector sends the workflow hierarchy.
+    trace.get_current_span().set_attribute("langfuse.observation.type", "span")
+    with observation("workflow.invoice_review", "chain") as span:
+        trace_id = f"{span.get_span_context().trace_id:032x}"
+        span.set_attribute("langfuse.trace.name", "invoice-review")
+        span.set_attribute("invoice.line_count", len(payload.invoice.lines))
         try:
-            result = run_agent_graph(goal)
-
-            latency_ms = int((time.time() - start_time) * 1000)
-
-            response_data = {
-                "trace_id": trace_id,
-                "goal": goal,
-                "steps": result["steps"],
-                "outputs": result["outputs"],
-                "latency_ms": latency_ms,
-            }
-
-            span.set_attribute("api.latency_ms", latency_ms)
-            span.set_attribute("api.success", True)
-
-            output_json = json.dumps(response_data, ensure_ascii=False)[:8000]
-            span.set_attribute("gen_ai.response.output", output_json)
-            span.set_attribute("output", output_json)
-            span.set_attribute("langfuse.trace.output", output_json)
-
-            logger.info("Agent execution completed", extra={
-                "trace_id": trace_id,
-                "latency_ms": latency_ms,
-                "steps_count": len(result["steps"])
+            decision = graph.invoke({"request": payload})["review"]
+            result = InvoiceResponse(trace_id=trace_id, **decision.model_dump())
+            span.set_attribute("langfuse.observation.output", json.dumps({
+                "disposition": decision.disposition, "finding_count": len(decision.findings),
+            }))
+            logger.info("Invoice review completed", extra={
+                "trace_id": trace_id, "disposition": decision.disposition,
             })
+            review_counter.labels(disposition=decision.disposition).inc()
+            status = "200"
+            return result
+        except Exception as error:
+            error_type = type(error).__name__
+            span.set_attribute("error.type", error_type)
+            span.set_status(trace.StatusCode.ERROR)
+            logger.error("Invoice review failed", extra={"trace_id": trace_id, "error_type": error_type})
+            raise HTTPException(500, "Invoice review failed", headers={"X-Trace-Id": trace_id}) from None
+        finally:
+            request_counter.labels(method="POST", endpoint="/run", status=status).inc()
+            request_duration.labels(method="POST", endpoint="/run").observe(time.monotonic() - started)
 
-            request_counter.labels(
-                method="POST", endpoint="/run", status="200").inc()
-            request_duration.labels(
-                method="POST", endpoint="/run").observe(latency_ms / 1000.0)
-
-            return JSONResponse(content=response_data)
-
-        except Exception as e:
-            latency_ms = int((time.time() - start_time) * 1000)
-            span.set_status(trace.Status(trace.StatusCode.ERROR, str(e)))
-            span.set_attribute("api.error", str(e))
-            span.set_attribute("api.success", False)
-
-            err_json = json.dumps({"error": str(e)}, ensure_ascii=False)[:2000]
-            span.set_attribute("gen_ai.response.output", err_json)
-            span.set_attribute("output", err_json)
-            span.set_attribute("langfuse.trace.output", err_json)
-
-            logger.error("Agent execution failed", extra={
-                "trace_id": trace_id,
-                "error": str(e)
-            })
-
-            request_counter.labels(
-                method="POST", endpoint="/run", status="500").inc()
-            request_duration.labels(
-                method="POST", endpoint="/run").observe(latency_ms / 1000.0)
-
-            return JSONResponse(
-                status_code=500,
-                content={
-                    "trace_id": trace_id,
-                    "error": str(e),
-                    "latency_ms": latency_ms
-                }
-            )
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+
+    uvicorn.run(app, host="127.0.0.1", port=8765)

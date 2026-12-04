@@ -1,0 +1,25 @@
+{
+  "invoice": {
+    "id": "INV-102",
+    "currency": "EUR",
+    "lines": [
+      {
+        "sku": "FILTER-A",
+        "quantity": 10,
+        "unit_price": "12.50"
+      }
+    ]
+  },
+  "purchase_order": {
+    "id": "PO-100",
+    "currency": "EUR",
+    "allow_partial_delivery": true,
+    "lines": [
+      {
+        "sku": "FILTER-A",
+        "quantity": 10,
+        "unit_price": "12.50"
+      }
+    ]
+  }
+}
