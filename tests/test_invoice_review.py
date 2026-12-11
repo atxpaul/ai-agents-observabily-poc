@@ -117,7 +117,11 @@ class InvoiceReviewTests(unittest.TestCase):
         generation = spans["review.generate_summary"]
         self.assertGreater(generation["gen_ai.usage.input_tokens"], 0)
         self.assertGreater(generation["gen_ai.usage.output_tokens"], 0)
-        self.assertEqual(generation["langfuse.observation.output"], result["summary"])
+        prompt = json.loads(generation["langfuse.observation.input"])
+        self.assertEqual([message["role"] for message in prompt], ["system", "user"])
+        self.assertEqual(json.loads(prompt[1]["content"]), {"checks": {}, "disposition": "matched"})
+        self.assertEqual(json.loads(generation["langfuse.observation.output"]),
+                         {"role": "assistant", "content": result["summary"]})
         workflow = spans["workflow.invoice_review"]
         self.assertEqual(json.loads(workflow["langfuse.trace.input"])["invoice_lines"], 1)
         self.assertEqual(json.loads(workflow["langfuse.trace.output"])["disposition"], "matched")
