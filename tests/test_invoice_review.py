@@ -8,12 +8,15 @@ from fastapi.testclient import TestClient
 from opentelemetry import trace
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from prometheus_client import REGISTRY
 
 from src.config import Config
 from src.llm import get_llm
 from src.main import app
 
-CASES = Path(__file__).resolve().parents[1] / "examples"
+ROOT = Path(__file__).resolve().parents[1]
+
+CASES = ROOT / "examples"
 exporter = InMemorySpanExporter()
 trace.get_tracer_provider().add_span_processor(SimpleSpanProcessor(exporter))
 
@@ -96,10 +99,39 @@ class InvoiceReviewTests(unittest.TestCase):
     def test_model_failure_leaves_the_evidence_based_decision_intact(self):
         with patch("src.llm.get_llm") as get_llm:
             get_llm.return_value.invoke.side_effect = TimeoutError("provider timeout")
-            result = self.review(self.request_data("discrepancy"))
+            with self.assertLogs("src.llm", level="WARNING") as logs:
+                result = self.review(self.request_data("discrepancy"))
         self.assertEqual(result["disposition"], "manual_review")
         self.assertEqual(result["findings"][0]["check"], "quantity_exceeds_receipt")
         self.assertIn("discrepancies", result["summary"])
+        self.assertEqual(result["summary_source"], "fallback")
+        self.assertEqual(logs.records[0].error_type, "TimeoutError")
+        generation = next(s for s in exporter.get_finished_spans() if s.name == "review.generate_summary")
+        self.assertEqual(generation.status.status_code, trace.StatusCode.ERROR)
+        self.assertEqual(generation.status.description, "TimeoutError")
+
+    def test_stub_reports_model_summary_with_simulated_usage(self):
+        result = self.review(self.request_data())
+        self.assertEqual(result["summary_source"], "model")
+        spans = {span.name: span.attributes for span in exporter.get_finished_spans()}
+        generation = spans["review.generate_summary"]
+        self.assertGreater(generation["gen_ai.usage.input_tokens"], 0)
+        self.assertGreater(generation["gen_ai.usage.output_tokens"], 0)
+        self.assertEqual(generation["langfuse.observation.output"], result["summary"])
+        workflow = spans["workflow.invoice_review"]
+        self.assertEqual(json.loads(workflow["langfuse.trace.input"])["invoice_lines"], 1)
+        self.assertEqual(json.loads(workflow["langfuse.trace.output"])["disposition"], "matched")
+
+    def test_validation_errors_are_counted_in_http_metrics(self):
+        def rejected():
+            return REGISTRY.get_sample_value(
+                "http_requests_total", {"method": "POST", "endpoint": "/run", "status": "422"}) or 0
+
+        before = rejected()
+        request = self.request_data()
+        request["invoice"]["lines"][0]["quantity"] = -1
+        self.assertEqual(self.client.post("/run", json=request).status_code, 422)
+        self.assertEqual(rejected(), before + 1)
 
     def test_trace_has_the_workflow_hierarchy_without_invoice_details(self):
         result = self.review(self.request_data("discrepancy"))
@@ -146,3 +178,14 @@ class ModelProviderTests(unittest.TestCase):
             self.assertIs(get_llm(), factory.return_value)
 
         factory.assert_called_once_with(model="gpt-4o-mini", timeout=15, max_retries=1)
+
+
+class DashboardTests(unittest.TestCase):
+    def test_query_variables_define_a_query(self):
+        # Grafana resolves variables without "query" to an empty regex: every panel shows "No data".
+        path = ROOT / "observability/grafana/dashboards/demo-agent.json"
+        variables = json.loads(path.read_text())["templating"]["list"]
+        queries = [v for v in variables if v["type"] == "query"]
+        self.assertTrue(queries)
+        for variable in queries:
+            self.assertEqual(variable["query"]["query"], variable["definition"], variable["name"])
