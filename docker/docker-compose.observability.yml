@@ -51,7 +51,7 @@ services:
       retries: 12
 
   alloy:
-    image: grafana/alloy@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189
+    image: grafana/alloy:v1.22.1@sha256:74a1164f67d9ca7aa08e2d83cbe757bfcc1347376f89b90ac41ab1b668881ee9
     container_name: alloy
     ports:
       - "127.0.0.1:4319:4317" # OTLP gRPC (changed to avoid conflict)
@@ -79,7 +79,7 @@ services:
   # LGTM Stack - Loki (Logs)
   loki:
     environment: *local-network
-    image: grafana/loki:2.9.0@sha256:b025a0220f390baaab01578aea2fe0ba677584d9f248c3fe5af15f84dd1de60d
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
     container_name: loki
     ports:
       - "127.0.0.1:3100:3100"
@@ -93,7 +93,7 @@ services:
   # LGTM Stack - Prometheus (Metrics)
   prometheus:
     environment: *local-network
-    image: prom/prometheus@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     container_name: prometheus
     ports:
       - "127.0.0.1:9090:9090"
@@ -114,24 +114,21 @@ services:
   # LGTM Stack - Tempo (Traces)
   tempo:
     environment: *local-network
-    image: grafana/tempo:2.2.0@sha256:0f77cc5f7a3941a903ddaebe8990c82f43b5021b65ec45cdfc7471defce481ca
+    image: grafana/tempo:3.1.2@sha256:9864b014568ad47fb5e8aab0a7b177c93fd4c0de73d80b2d7375a17cf0b0a731
     container_name: tempo
     ports:
       - "127.0.0.1:3200:3200" # Tempo
-      - "127.0.0.1:9095:9095" # Tempo metrics
-      - "127.0.0.1:4317:4317" # OTLP gRPC
-      - "127.0.0.1:4318:4318" # OTLP HTTP
+    # OTLP (4317/4318) stays on the Docker network: the app sends to Alloy on 4320.
     volumes:
-      - tempo-data:/tmp/tempo
+      - tempo-data:/var/tempo
       - ../observability/tempo/tempo.yaml:/etc/tempo.yaml:ro
-      - ../observability/tempo/tempo-overrides.yaml:/etc/tempo-overrides.yaml:ro
     command: -config.file=/etc/tempo.yaml
     networks:
       - observability
 
   # LGTM Stack - Grafana (Visualization)
   grafana:
-    image: grafana/grafana@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
+    image: grafana/grafana:13.3.3@sha256:0446304a3080a17bd1a795e37471547791d04ca3a72f40279013202e04a61e64
     container_name: grafana
     ports:
       - "127.0.0.1:3000:3000"
@@ -152,7 +149,7 @@ services:
 
   langfuse-web:
     <<: *langfuse
-    image: langfuse/langfuse:3@sha256:314f4d79d6761299e4299dc646943f01bfabbc1daff286ab818245549aa5e9d6
+    image: langfuse/langfuse:4.97.0@sha256:ed03010e8828b168dea6d14bad61550053f6ed7f60cf5e8e6bed87346bb20e9e
     depends_on: *langfuse-dependencies
     ports:
       - "127.0.0.1:${LANGFUSE_LOCAL_PORT:-3001}:3000"
@@ -178,7 +175,7 @@ services:
 
   langfuse-worker:
     <<: *langfuse
-    image: langfuse/langfuse-worker:3@sha256:02c87eda9a9c6be5b3bf9a78041db86f06bad568d9dd434be3b3c1159f8d0579
+    image: langfuse/langfuse-worker:4.97.0@sha256:4082c3b1e6af8b90c26cadf6315bab8d175fec28eb02b2240f86627a1eab968c
     depends_on: *langfuse-dependencies
     environment: *langfuse-environment
 
@@ -213,7 +210,8 @@ services:
 
   langfuse-clickhouse:
     <<: *langfuse
-    image: clickhouse/clickhouse-server:25.8@sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77
+    # Langfuse v4 needs ClickHouse >= 25.12. 26.8 currently fails Langfuse's migrations.
+    image: clickhouse/clickhouse-server:25.12@sha256:8a790dd3468db22b1d4e7b18a176f378ff5ff6053b9c48dd4ea1fa71a24c5ba6
     user: "101:101"
     environment:
       CLICKHOUSE_USER: langfuse
