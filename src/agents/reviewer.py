@@ -22,5 +22,8 @@ def review(request: InvoiceRequest, findings: list[Finding]) -> Review:
         if request.receipt:
             evidence.append(Evidence(document="receipt", document_id=request.receipt.id))
 
-    summary = summarize_review(disposition, dict(checks))
-    return Review(disposition=disposition, findings=findings, evidence=evidence, summary=summary)
+    summary, source = summarize_review(disposition, dict(checks))
+    return Review(
+        disposition=disposition, findings=findings, evidence=evidence,
+        summary=summary, summary_source=source,
+    )

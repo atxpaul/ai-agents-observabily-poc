@@ -1,8 +1,8 @@
 """Logging setup with OpenTelemetry integration."""
 import logging
 import sys
-from opentelemetry import trace
-from opentelemetry.sdk._logs import LoggingHandler
+# LoggingHandler moved out of the SDK in OpenTelemetry Python 1.46.
+from opentelemetry.instrumentation.logging.handler import LoggingHandler
 from opentelemetry.sdk._logs import LoggerProvider
 
 

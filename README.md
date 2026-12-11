@@ -17,7 +17,7 @@ docker compose -f docker/docker-compose.observability.yml up -d
 LLM_PROVIDER=stub uv run --locked uvicorn src.main:app --host 0.0.0.0 --port 8765
 ```
 
-Alloy scrapes the app on port 8765 via `host.docker.internal`. Set `OBSERVABILITY_APP_HOST` before starting Compose if the Docker host gateway needs an explicit address. The published ports of the observability services bind to loopback. Grafana listens on port 3000 with local demo credentials `admin` / `admin`. Alloy listens on 8888 and receives OTLP/HTTP on 4320.
+Alloy scrapes the app on port 8765 via `host.docker.internal`, so the app must listen on an address the Alloy container can reach. `--host 0.0.0.0` also exposes the unauthenticated API to your local network. On a shared network, bind the app to the Docker bridge gateway instead (for example `--host 172.17.0.1`; see `docker network inspect bridge`) and set `OBSERVABILITY_APP_HOST` to that address before starting Compose. The published ports of the observability services bind to loopback. Grafana listens on port 3000 with local demo credentials `admin` / `admin`. The stack runs Loki 3 (TSDB, schema v13) and Tempo 3 (data in `/var/tempo`). Data volumes from the earlier Loki 2.9 / Tempo 2.2 setup are not migrated: remove them with `docker compose -f docker/docker-compose.observability.yml down -v` before the first start. Alloy listens on 8888 and receives OTLP/HTTP on 4320.
 
 From a second terminal:
 
@@ -37,7 +37,7 @@ done
 | [Multi-line discrepancy](examples/multi_line_discrepancy.json) | `manual_review` | One line exceeds the received quantity, another has a price discrepancy, and the third matches. |
 | [Missing receipt](examples/missing_receipt.json) | `missing_documents` | The invoice needs a receipt before review can finish. |
 
-`POST /run` now accepts an invoice request in place of the old `goal` payload. See `/docs` for the request schema. Each response includes a `trace_id`, a disposition, findings, document references and a summary.
+`POST /run` now accepts an invoice request in place of the old `goal` payload. See `/docs` for the request schema. Each response includes a `trace_id`, a disposition, findings, document references, a summary and `summary_source`. `summary_source` is `model`, or `fallback` when the provider failed or returned nothing and the built-in summary was used.
 
 ## Run Langfuse locally
 
@@ -48,9 +48,11 @@ docker compose --env-file docker/langfuse.local.env.example \
   -f docker/docker-compose.observability.yml up -d --wait --wait-timeout 180
 ```
 
-This starts the Langfuse web app and worker, PostgreSQL, Redis, ClickHouse and RustFS (S3-compatible storage). Compose creates the event bucket and Langfuse provisions the **Invoice Review** project on first boot. Alloy uses the project's demo keys and the internal OTLP endpoint at `http://langfuse-web:3000/api/public/otel`.
+This starts Langfuse v4 (web app and worker), PostgreSQL, Redis, ClickHouse and RustFS (S3-compatible storage). Compose creates the event bucket and Langfuse provisions the **Invoice Review** project on first boot. Alloy uses the project's demo keys and the internal OTLP endpoint at `http://langfuse-web:3000/api/public/otel`.
 
 Open `http://localhost:3001` and sign in with `demo@example.test` / `invoice-review-demo`. The bundled credentials are for synthetic data on this loopback-only demo. Grafana remains on port 3000. Use `LANGFUSE_LOCAL_PORT` to change the Langfuse host port. Storage services are reachable only within Docker.
+
+Langfuse v4 needs ClickHouse 25.12 or later. Compose pins 25.12, because ClickHouse 26.8 failed Langfuse 4.97's migrations on a fresh install. Volumes created by the earlier Langfuse v3 profile need the official [v3 to v4 upgrade guide](https://langfuse.com/self-hosting/upgrade/upgrade-guides/upgrade-v3-to-v4); for synthetic demo data, `down -v` and a fresh start is simpler.
 
 Run the API and submit an example as above. After ingestion, search for the response's `trace_id` in Langfuse and Tempo. Allow a short delay for Alloy's batch and Langfuse's worker.
 
@@ -110,7 +112,9 @@ LLM_PROVIDER=ollama uv run --locked uvicorn src.main:app --host 0.0.0.0 --port 8
 
 Use `MODEL_NAME` to select another model installed in Ollama. Override `OLLAMA_BASE_URL` if Ollama is listening elsewhere, including the `/v1` path. Its default is `http://127.0.0.1:11434/v1`. No OpenAI key is needed. The Ollama service and the local or hosted Langfuse options can be used together.
 
-To use OpenAI, set `LLM_PROVIDER=openai` and supply `OPENAI_API_KEY`. The app uses the built-in summary if the selected provider call fails, and records the error on the generation span. The stub reports no token usage.
+To use OpenAI, set `LLM_PROVIDER=openai` and supply `OPENAI_API_KEY`. If the selected provider call fails, the app uses the built-in summary, returns `summary_source: fallback`, logs a warning with the error type, marks the generation span as an error and increments `ai_request_errors_total`. The stub reports simulated token usage (word counts) under the model name `invoice-review-stub`, so the token panels and the Langfuse generation have data without a model server. Use Ollama or OpenAI for real counts.
+
+`qwen2.5:0.5b` is enough for a demo, but its 128-token summaries can include Markdown, repeat the prompt or claim things that did not happen. Use a larger model or validate the output before showing summaries to users.
 
 ## Tests
 
@@ -118,4 +122,4 @@ To use OpenAI, set `LLM_PROVIDER=openai` and supply `OPENAI_API_KEY`. The app us
 LLM_PROVIDER=stub uv run --locked python -m unittest discover -s tests -v
 ```
 
-The tests cover the demo cases, partial deliveries, exact price comparison, validation, model failure and the trace hierarchy with document data omitted. GitHub Actions runs the same suite using the locked dependencies.
+The tests cover the demo cases, partial deliveries, exact price comparison, validation (including its HTTP metrics), model failure and fallback, simulated stub usage, the dashboard variables and the trace hierarchy with document data omitted. CI also validates the Compose file and the dashboard JSON. GitHub Actions runs the same suite using the locked dependencies.

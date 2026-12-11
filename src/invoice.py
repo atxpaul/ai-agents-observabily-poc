@@ -72,6 +72,7 @@ class Review(Record):
     findings: list[Finding]
     evidence: list[Evidence]
     summary: str
+    summary_source: Literal["model", "fallback"]
 
 
 class InvoiceResponse(Review):

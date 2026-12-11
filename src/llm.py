@@ -1,6 +1,7 @@
 """Generate a reviewer summary from bounded, non-document data."""
 
 import json
+import logging
 import time
 from functools import lru_cache
 
@@ -13,6 +14,8 @@ from opentelemetry.trace import StatusCode
 from src.config import Config
 from src.instrumentation.metrics import ai_metrics
 from src.instrumentation.otel import observation
+
+logger = logging.getLogger(__name__)
 
 SUMMARY = {
     "matched": "The invoice matches the purchase order and receipt.",
@@ -28,7 +31,15 @@ class StubLLM(BaseChatModel):
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs) -> ChatResult:
         decision = json.loads(messages[-1].content)
-        message = AIMessage(content=SUMMARY[decision["disposition"]])
+        content = SUMMARY[decision["disposition"]]
+        # Simulated usage (whitespace word counts) so token panels and the Langfuse
+        # generation have data in the default mode. Reported as "invoice-review-stub".
+        input_tokens = sum(len(str(m.content).split()) for m in messages)
+        output_tokens = len(content.split())
+        message = AIMessage(content=content, usage_metadata={
+            "input_tokens": input_tokens, "output_tokens": output_tokens,
+            "total_tokens": input_tokens + output_tokens,
+        })
         return ChatResult(generations=[ChatGeneration(message=message)])
 
 
@@ -55,7 +66,8 @@ def get_llm() -> BaseChatModel:
     raise RuntimeError("Set LLM_PROVIDER to stub, ollama, or openai (requires OPENAI_API_KEY)")
 
 
-def summarize_review(disposition: str, checks: dict[str, int]) -> str:
+def summarize_review(disposition: str, checks: dict[str, int]) -> tuple[str, str]:
+    """Return the summary and its source: "model" or "fallback"."""
     model = get_llm()
     provider = Config.LLM_PROVIDER
     model_name = "invoice-review-stub" if provider == "stub" else Config.MODEL_NAME
@@ -82,14 +94,25 @@ def summarize_review(disposition: str, checks: dict[str, int]) -> str:
                     "input": usage["input_tokens"], "output": usage["output_tokens"],
                 }))
             if isinstance(response.content, str) and response.content.strip():
-                return response.content.strip()[:500]
-            return SUMMARY[disposition]
+                summary = response.content.strip()[:500]
+                span.set_attribute("langfuse.observation.output", summary)
+                return summary, "model"
+            logger.warning("Model returned an empty summary; using fallback", extra={
+                "trace_id": f"{span.get_span_context().trace_id:032x}",
+            })
+            span.set_attribute("langfuse.observation.output", "")
+            return SUMMARY[disposition], "fallback"
         except Exception as error:
             error_type = type(error).__name__
             ai_metrics.record_error(phase="completion", error_type=error_type)
             span.set_attribute("error.type", error_type)
-            span.set_status(StatusCode.ERROR)
-            return SUMMARY[disposition]
+            span.set_status(StatusCode.ERROR, error_type)
+            # Exception type only: provider messages can echo request content.
+            span.add_event("exception", {"exception.type": error_type})
+            logger.warning("Model summary failed; using fallback", extra={
+                "trace_id": f"{span.get_span_context().trace_id:032x}", "error_type": error_type,
+            })
+            return SUMMARY[disposition], "fallback"
         finally:
             ai_metrics.record_request_duration("review_summary", time.monotonic() - started)
             ai_metrics.dec_requests_in_flight("review_summary")

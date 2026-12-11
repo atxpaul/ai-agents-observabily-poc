@@ -1,13 +1,32 @@
 name: Invoice review
 on: [push, pull_request]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
     env:
       LLM_PROVIDER: stub
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --locked --python 3.12
       - run: uv run --locked python -m unittest discover -s tests -v
+
+  config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Validate Compose (with and without optional profiles)
+        run: |
+          docker compose -f docker/docker-compose.observability.yml config -q
+          docker compose --env-file docker/langfuse.local.env.example \
+            -f docker/docker-compose.observability.yml --profile ollama config -q
+      - name: Validate Grafana dashboards
+        run: |
+          for file in observability/grafana/dashboards/*.json; do
+            jq -e '[.templating.list[] | select(.type == "query") | has("query")] | all' "$file" >/dev/null \
+              || { echo "::error file=$file::query variable without a query"; exit 1; }
+          done

@@ -41,10 +41,10 @@
             "title": "HTTP Error ratio (%)",
             "gridPos": { "h": 4, "w": 6, "x": 6, "y": 1 },
             "datasource": { "type": "prometheus", "uid": "${ds}" },
-            "fieldConfig": { "defaults": { "unit": "percent" } },
+            "fieldConfig": { "defaults": { "unit": "percentunit" } },
             "targets": [
                 {
-                    "expr": "sum(rate(http_requests_total{status!~\"2..\",endpoint=~\"$http_endpoint\"}[$__rate_interval])) / clamp_min(sum(rate(http_requests_total{endpoint=~\"$http_endpoint\"}[$__rate_interval])), 1e-9)"
+                    "expr": "(sum(rate(http_requests_total{status!~\"2..\",endpoint=~\"$http_endpoint\"}[$__rate_interval])) / clamp_min(sum(rate(http_requests_total{endpoint=~\"$http_endpoint\"}[$__rate_interval])), 1e-9)) or vector(0)"
                 }
             ]
         },
@@ -228,6 +228,8 @@
                 "datasource": { "type": "prometheus", "uid": "${ds}" },
                 "refresh": 2,
                 "definition": "label_values(http_requests_total, endpoint)",
+                "query": { "query": "label_values(http_requests_total, endpoint)", "qryType": 1, "refId": "PrometheusVariableQueryEditor-VariableQuery" },
+                "current": { "selected": true, "text": ["All"], "value": ["$__all"] },
                 "label": "HTTP endpoint",
                 "includeAll": true,
                 "multi": true
@@ -238,6 +240,8 @@
                 "datasource": { "type": "prometheus", "uid": "${ds}" },
                 "refresh": 2,
                 "definition": "label_values(ai_request_duration_seconds_count, endpoint)",
+                "query": { "query": "label_values(ai_request_duration_seconds_count, endpoint)", "qryType": 1, "refId": "PrometheusVariableQueryEditor-VariableQuery" },
+                "current": { "selected": true, "text": ["All"], "value": ["$__all"] },
                 "label": "AI endpoint",
                 "includeAll": true,
                 "multi": true
@@ -248,6 +252,8 @@
                 "datasource": { "type": "prometheus", "uid": "${ds}" },
                 "refresh": 2,
                 "definition": "label_values(ai_tokens_input_total, provider)",
+                "query": { "query": "label_values(ai_tokens_input_total, provider)", "qryType": 1, "refId": "PrometheusVariableQueryEditor-VariableQuery" },
+                "current": { "selected": true, "text": ["All"], "value": ["$__all"] },
                 "label": "Provider",
                 "includeAll": true,
                 "multi": true
@@ -258,6 +264,8 @@
                 "datasource": { "type": "prometheus", "uid": "${ds}" },
                 "refresh": 2,
                 "definition": "label_values(ai_tokens_input_total, model)",
+                "query": { "query": "label_values(ai_tokens_input_total, model)", "qryType": 1, "refId": "PrometheusVariableQueryEditor-VariableQuery" },
+                "current": { "selected": true, "text": ["All"], "value": ["$__all"] },
                 "label": "Model",
                 "includeAll": true,
                 "multi": true
