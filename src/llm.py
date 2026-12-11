@@ -17,6 +17,11 @@ from src.instrumentation.otel import observation
 
 logger = logging.getLogger(__name__)
 
+SYSTEM_PROMPT = (
+    "Write one short invoice review summary in English. Use only the decision "
+    "and check counts provided. Preserve the decision and add no document details."
+)
+
 SUMMARY = {
     "matched": "The invoice matches the purchase order and receipt.",
     "manual_review": "Review the discrepancies against the cited documents before processing the invoice.",
@@ -76,15 +81,16 @@ def summarize_review(disposition: str, checks: dict[str, int]) -> tuple[str, str
         span.set_attribute("gen_ai.provider.name", provider)
         span.set_attribute("gen_ai.operation.name", "chat")
         span.set_attribute("gen_ai.request.model", model_name)
-        span.set_attribute("langfuse.observation.input", data)
+        # Chat-shaped input so Langfuse shows the system and user prompts as messages.
+        # The user prompt holds only the disposition and check counts, never document data.
+        span.set_attribute("langfuse.observation.input", json.dumps([
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": data},
+        ]))
         started = time.monotonic()
         ai_metrics.inc_requests_in_flight("review_summary")
         try:
-            response = model.invoke([
-                SystemMessage(content="Write one short invoice review summary in English. Use only the decision "
-                                      "and check counts provided. Preserve the decision and add no document details."),
-                HumanMessage(content=data),
-            ])
+            response = model.invoke([SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=data)])
             usage = response.usage_metadata
             if usage:
                 ai_metrics.record_tokens(provider, model_name, usage["input_tokens"], usage["output_tokens"])
@@ -95,7 +101,8 @@ def summarize_review(disposition: str, checks: dict[str, int]) -> tuple[str, str
                 }))
             if isinstance(response.content, str) and response.content.strip():
                 summary = response.content.strip()[:500]
-                span.set_attribute("langfuse.observation.output", summary)
+                span.set_attribute("langfuse.observation.output", json.dumps(
+                    {"role": "assistant", "content": summary}))
                 return summary, "model"
             logger.warning("Model returned an empty summary; using fallback", extra={
                 "trace_id": f"{span.get_span_context().trace_id:032x}",

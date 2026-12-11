@@ -67,7 +67,7 @@ docker compose --env-file docker/langfuse.local.env.example \
 
 Open the **Invoice review agents** dashboard in Grafana for API latency, decisions and model metrics. Use the response's `trace_id` in Tempo and to search correlated Loki logs. Prometheus receives application metrics via Alloy. The app also exposes `/metrics`.
 
-Alloy sends operational traces, logs and metrics to LGTM. The optional Langfuse exporter sends the marked request, workflow, agent, tool and generation spans. Both destinations share a trace ID. The spans report the types of documents checked, check codes, the disposition and model usage when reported by the provider. Document IDs, SKUs and prices stay in the API request and response. The model receives only the disposition and aggregated check codes.
+Alloy sends operational traces, logs and metrics to LGTM. The optional Langfuse exporter sends the marked request, workflow, agent, tool and generation spans. Both destinations share a trace ID. The spans report the types of documents checked, check codes, the disposition and model usage when reported by the provider. Document IDs, SKUs and prices stay in the API request and response. The model receives only the disposition and aggregated check codes. Langfuse shows the generation as a chat: the system prompt, the user prompt (that same disposition and check counts) and the model's reply.
 
 ### Use a hosted Langfuse project
 
