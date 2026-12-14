@@ -1,6 +1,6 @@
 apiVersion: 1
 providers:
-  - name: invoice-review
+  - name: ad-writer
     type: file
     options:
       path: /var/lib/grafana/dashboards

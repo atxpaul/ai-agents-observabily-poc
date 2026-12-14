@@ -2,31 +2,31 @@ apiVersion: 1
 
 datasources:
   # LGTM Stack - Loki
-  - name: Invoice Review Loki
-    uid: invoice-loki
+  - name: Ad Writer Loki
+    uid: ad-writer-loki
     type: loki
     access: proxy
     url: http://loki:3100
     isDefault: false
 
   # LGTM Stack - Prometheus
-  - name: Invoice Review Prometheus
-    uid: invoice-prometheus
+  - name: Ad Writer Prometheus
+    uid: ad-writer-prometheus
     type: prometheus
     access: proxy
     url: http://prometheus:9090
     isDefault: true
 
   # LGTM Stack - Tempo
-  - name: Invoice Review Tempo
-    uid: invoice-tempo
+  - name: Ad Writer Tempo
+    uid: ad-writer-tempo
     type: tempo
     access: proxy
     url: http://tempo:3200
     isDefault: false
     jsonData:
       tracesToLogsV2:
-        datasourceUid: invoice-loki
+        datasourceUid: ad-writer-loki
         tags:
           - key: service.name
             value: job

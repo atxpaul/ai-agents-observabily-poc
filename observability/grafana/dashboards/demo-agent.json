@@ -204,10 +204,10 @@
         {
             "id": 401,
             "type": "table",
-            "title": "Invoice decisions by outcome",
+            "title": "Ads by outcome",
             "gridPos": { "h": 8, "w": 24, "x": 0, "y": 36 },
             "datasource": { "type": "prometheus", "uid": "${ds}" },
-            "targets": [{ "expr": "sum by (disposition) (increase(invoice_reviews_total[$__range]))" }]
+            "targets": [{ "expr": "sum by (status) (increase(ad_results_total[$__range]))" }]
         }
     ],
     "refresh": "10s",
@@ -277,7 +277,7 @@
         "refresh_intervals": ["5s", "10s", "30s", "1m", "5m", "15m"]
     },
     "timezone": "browser",
-    "title": "Invoice review agents",
-    "uid": "invoice-review",
+    "title": "Ad writer agents",
+    "uid": "ad-writer",
     "version": 1
 }

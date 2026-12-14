@@ -62,7 +62,7 @@ loki.write "local" {
 
 prometheus.scrape "targets" {
   targets = [
-    {"__address__" = "host.docker.internal:8765", "__metrics_path__" = "/metrics"},
+    {"__address__" = sys.env("APP_METRICS_TARGET"), "__metrics_path__" = "/metrics"},
   ]
   scrape_interval = "15s"
   forward_to = [prometheus.remote_write.to_prom.receiver]

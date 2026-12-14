@@ -35,6 +35,11 @@ def observation(name: str, kind: str):
             raise
 
 
+def exporting(signal: str) -> bool:
+    """Honour OTEL_{TRACES,METRICS,LOGS}_EXPORTER=none, as the OpenTelemetry SDK does."""
+    return os.getenv(f"OTEL_{signal}_EXPORTER", "otlp").strip().lower() != "none"
+
+
 def setup_otel(app):
     os.environ.setdefault("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4320")
     resource = Resource.create({
@@ -44,14 +49,16 @@ def setup_otel(app):
     })
     trace_provider = TracerProvider(resource=resource)
     trace.set_tracer_provider(trace_provider)
-    trace_provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
+    if exporting("TRACES"):
+        trace_provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
 
-    metric_reader = PeriodicExportingMetricReader(OTLPMetricExporter())
-    metrics_provider = MeterProvider(resource=resource, metric_readers=[metric_reader])
+    metric_readers = [PeriodicExportingMetricReader(OTLPMetricExporter())] if exporting("METRICS") else []
+    metrics_provider = MeterProvider(resource=resource, metric_readers=metric_readers)
     metrics.set_meter_provider(metrics_provider)
 
     logs_provider = LoggerProvider(resource=resource)
-    logs_provider.add_log_record_processor(BatchLogRecordProcessor(OTLPLogExporter()))
+    if exporting("LOGS"):
+        logs_provider.add_log_record_processor(BatchLogRecordProcessor(OTLPLogExporter()))
 
     FastAPIInstrumentor.instrument_app(
         app, excluded_urls="/metrics,/health", exclude_spans=["receive", "send"],
