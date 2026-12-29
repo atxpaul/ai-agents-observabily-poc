@@ -60,6 +60,8 @@ services:
       LANGFUSE_SCORES_URL: ${LANGFUSE_LOCAL_URL:-}
       LANGFUSE_PUBLIC_KEY: ${LANGFUSE_LOCAL_PUBLIC_KEY:-}
       LANGFUSE_SECRET_KEY: ${LANGFUSE_LOCAL_SECRET_KEY:-}
+    volumes:
+      - ad-writer-data:/app/data
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:
@@ -275,6 +277,7 @@ services:
           bucket --head
 
 volumes:
+  ad-writer-data:
   loki-data:
   prometheus-data:
   tempo-data:

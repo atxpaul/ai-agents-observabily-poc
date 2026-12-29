@@ -3,13 +3,13 @@
 import json
 import time
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import Response
 from opentelemetry import trace
 from prometheus_client import CONTENT_TYPE_LATEST
 
 from src.agents.writer import ModelUnavailable
-from src.brief import AdBrief, AdResponse
+from src.brief import AdBrief, AdList, AdResponse
 from src.config import Config
 from src.graph import graph
 from src.instrumentation.logging import setup_logging
@@ -17,6 +17,7 @@ from src.instrumentation.metrics import ad_metrics, get_metrics, setup_prometheu
 from src.instrumentation.otel import observation, setup_otel
 from src.instrumentation.scores import send_scores
 from src.llm import get_llm
+from src.store import latest_ads, save_ad
 
 get_llm()  # Validate the configured provider at startup.
 app = FastAPI(title="Multi-agent ad writer")
@@ -79,7 +80,9 @@ def run(brief: AdBrief) -> AdResponse:
             seconds = time.monotonic() - started
             ad_metrics.record_ad(status, seconds, len(rounds))
             send_scores(trace_id, rounds, seconds)
-            return AdResponse(trace_id=trace_id, status=status, ad=last.draft, rounds=rounds)
+            response = AdResponse(trace_id=trace_id, status=status, ad=last.draft, rounds=rounds)
+            save_ad(brief, response)
+            return response
         except Exception as error:
             error_type = type(error).__name__
             span.set_attribute("error.type", error_type)
@@ -89,6 +92,14 @@ def run(brief: AdBrief) -> AdResponse:
             if isinstance(error, ModelUnavailable):
                 raise HTTPException(502, "The writer model is unavailable", headers={"X-Trace-Id": trace_id}) from None
             raise HTTPException(500, "Ad writing failed", headers={"X-Trace-Id": trace_id}) from None
+
+
+@app.get("/ads", response_model=AdList)
+def ads(limit: int = Query(20, ge=1, le=100)) -> AdList:
+    """The latest ads, newest first. Traced in Tempo only: no span here is marked for Langfuse."""
+    trace_id = f"{trace.get_current_span().get_span_context().trace_id:032x}"
+    return AdList(trace_id=trace_id, ads=latest_ads(limit))
+
 
 if __name__ == "__main__":
     import uvicorn

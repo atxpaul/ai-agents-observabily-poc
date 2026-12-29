@@ -38,6 +38,16 @@ done
 
 See `/docs` for the brief schema. Each response includes a `trace_id`, a `status` (`approved` or `max_rounds_reached`), the final `ad` and every round: its draft, rule `issues`, editor `scores` and `feedback`, and `review_source` (`fallback` when the editor model failed and only the rules applied). With the stub provider, the first headphones draft leaves out a required term, so the reviewer sends it back once.
 
+Finished ads are stored in SQLite. List the latest, newest first, with `limit` from 1 to 100 (20 by default):
+
+```bash
+curl -fsS 'http://localhost:8765/ads?limit=5'
+```
+
+As in `/run`, `trace_id` is the trace of the request itself, which is in Tempo only. Each ad's `run_trace_id` is the trace of the run that wrote it, in Tempo and Langfuse.
+
+The file is `ads.db` in the working directory; set `ADS_DB` to move it. In Compose it lives in the `ad-writer-data` volume. If an ad cannot be stored, the app logs a warning and still returns it.
+
 ## Run everything in Docker Compose with LM Studio
 
 The `app` profile builds the API from the [Dockerfile](Dockerfile) and runs it next to LGTM and Langfuse. This setup uses a model served by LM Studio on the host:
@@ -78,7 +88,7 @@ docker compose --env-file docker/langfuse.local.env.example \
 
 Open the **Ad writer agents** dashboard in Grafana. It starts with the four golden signals (latency, traffic, errors and saturation), followed by model calls, ad quality (outcomes, editor scores and why drafts are sent back), tokens, and the latest ads and warnings with links to their traces. Use the response's `trace_id` in Tempo and to search correlated Loki logs. Prometheus receives application metrics via Alloy. The app also exposes `/metrics`.
 
-Alloy sends operational traces, logs and metrics to LGTM. The optional Langfuse exporter sends the marked request, workflow, agent, tool and generation spans. Both destinations share a trace ID. The trace input is the brief and its output is the final ad and status. Each round adds `agent.write` with its `writer.draft_ad` generation, then `agent.review` with `tool.check_constraints` and the `review.judge_ad` generation. Langfuse shows each generation as a chat (system prompt, user prompt and reply) with the model parameters and token usage; the editor's reply holds its scores. Replies the app rejects are marked with level `WARNING`. Filter the Tracing view by type `GENERATION` to list only the model calls.
+Alloy sends operational traces, logs and metrics to LGTM. The optional Langfuse exporter sends the marked request, workflow, agent, tool and generation spans. Spans without `langfuse.observation.type` go to Tempo only: `GET /ads` with its `db.list_ads`, `db.save_ad` inside each ad's trace, and requests that never start an ad. Both destinations share a trace ID. The trace input is the brief and its output is the final ad and status. Each round adds `agent.write` with its `writer.draft_ad` generation, then `agent.review` with `tool.check_constraints` and the `review.judge_ad` generation. Langfuse shows each generation as a chat (system prompt, user prompt and reply) with the model parameters and token usage; the editor's reply holds its scores. Replies the app rejects are marked with level `WARNING`. Filter the Tracing view by type `GENERATION` to list only the model calls.
 
 ### Product dashboard in Langfuse
 

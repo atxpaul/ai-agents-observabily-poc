@@ -27,4 +27,6 @@ class Config:
     LANGFUSE_SCORES_URL = os.getenv("LANGFUSE_SCORES_URL") or None
     LANGFUSE_PUBLIC_KEY = os.getenv("LANGFUSE_PUBLIC_KEY", "")
     LANGFUSE_SECRET_KEY = os.getenv("LANGFUSE_SECRET_KEY", "")
+    # SQLite file with the finished ads, listed by GET /ads.
+    ADS_DB = os.getenv("ADS_DB") or "ads.db"
     OPENAI_API_KEY = os.getenv("OPENAI_API_KEY") or None
