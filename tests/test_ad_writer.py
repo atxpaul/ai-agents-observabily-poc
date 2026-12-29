@@ -2,6 +2,8 @@ import inspect
 import json
 import os
 import re
+import sqlite3
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -10,6 +12,8 @@ from unittest.mock import MagicMock, patch
 for _signal in ("TRACES", "METRICS", "LOGS"):
     os.environ[f"OTEL_{_signal}_EXPORTER"] = "none"
 os.environ["LANGFUSE_SCORES_URL"] = ""
+_data = tempfile.TemporaryDirectory()
+os.environ["ADS_DB"] = str(Path(_data.name) / "ads.db")
 
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
@@ -122,6 +126,7 @@ class AdWorkflowTests(unittest.TestCase):
             ("agent.write", "workflow.write_ad"),
             ("review.judge_ad", "agent.review"),
             ("tool.check_constraints", "agent.review"),
+            ("db.save_ad", "workflow.write_ad"),
             ("workflow.write_ad", "POST /run"),
             ("writer.draft_ad", "agent.write"),
         ]))
@@ -173,6 +178,40 @@ class AdWorkflowTests(unittest.TestCase):
             brief = example("bike_billboard") | change
             self.assertEqual(self.client.post("/run", json=brief).status_code, 422, change)
         self.assertEqual(rejected(), before + 4)
+
+
+class StoredAdsTests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app)
+        self.addCleanup(self.client.close)
+        exporter.clear()
+
+    def test_the_latest_ads_are_listed_newest_first(self):
+        runs = [self.client.post("/run", json=example(name)).json()
+                for name in ("bike_billboard", "headphones_instagram")]
+        listed = self.client.get("/ads?limit=2").json()["ads"]
+        self.assertEqual([ad["run_trace_id"] for ad in listed], [run["trace_id"] for run in reversed(runs)])
+        self.assertEqual((listed[0]["ad"], listed[0]["channel"], listed[0]["rounds"]), (runs[1]["ad"], "social", 2))
+        self.assertEqual(len(self.client.get("/ads?limit=1").json()["ads"]), 1)
+        for limit in (0, 101):
+            self.assertEqual(self.client.get(f"/ads?limit={limit}").status_code, 422)
+
+    def test_the_list_reports_its_own_trace(self):
+        result = self.client.get("/ads").json()
+        span = next(s for s in exporter.get_finished_spans() if s.name == "db.list_ads")
+        self.assertEqual(result["trace_id"], f"{span.context.trace_id:032x}")
+
+    def test_storage_spans_are_not_marked_for_langfuse(self):
+        self.client.post("/run", json=example("bike_billboard"))
+        self.client.get("/ads")
+        marked = {span.name: "langfuse.observation.type" in span.attributes for span in exporter.get_finished_spans()}
+        self.assertEqual({name: marked[name] for name in ("db.save_ad", "GET /ads", "db.list_ads", "POST /run")},
+                         {"db.save_ad": False, "GET /ads": False, "db.list_ads": False, "POST /run": True})
+
+    def test_an_ad_is_returned_even_if_it_cannot_be_stored(self):
+        with patch("src.store.sqlite3.connect", side_effect=sqlite3.OperationalError("disk full")), \
+                self.assertLogs("ad-writer", "WARNING"):
+            self.assertEqual(self.client.post("/run", json=example("bike_billboard")).status_code, 200)
 
 
 class ProductScoreTests(unittest.TestCase):

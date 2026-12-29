@@ -1,6 +1,7 @@
 """The ad brief the writer works from, and the result returned to the client."""
 
 import re
+from datetime import datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -72,3 +73,18 @@ class AdResponse(Record):
     status: Literal["approved", "max_rounds_reached"]
     ad: str
     rounds: list[Round]
+
+
+class StoredAd(Record):
+    run_trace_id: str = Field(description="Trace of the POST /run that wrote this ad, in Tempo and Langfuse.")
+    created_at: datetime
+    medium: str
+    channel: str
+    status: Literal["approved", "max_rounds_reached"]
+    rounds: int
+    ad: str
+
+
+class AdList(Record):
+    trace_id: str = Field(description="Trace of this request, in Tempo only.")
+    ads: list[StoredAd]

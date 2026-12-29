@@ -14,7 +14,9 @@ RUN uv sync --locked --no-dev --no-install-project
 COPY src ./src
 RUN uv sync --locked --no-dev
 
-RUN useradd --system --uid 10001 app
+# The ads database lives in /app/data: mount a volume there to keep it.
+RUN useradd --system --uid 10001 app && install -d -o app /app/data
+ENV ADS_DB=/app/data/ads.db
 USER app
 
 ENV PATH="/app/.venv/bin:$PATH"
