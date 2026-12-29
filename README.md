@@ -1,406 +1,161 @@
-# 🧩 AI Multi-Agent Demo
+# Multi-agent ad writer
 
-A complete, production-ready **AI multi-agent demo** built with **Python 3.12**, **FastAPI**, **LangGraph**, and **LangChain**, fully instrumented with **OpenTelemetry**. The observability stack uses **Grafana Alloy** to route telemetry data to both **LGTM (Tempo/Loki/Prometheus)** and **Langfuse** for AI-specific analytics.
+The demo writes advertising copy from a brief. Two agents loop in a bounded LangGraph workflow:
 
-## 🎯 Overview
+1. **Writer** drafts one ad from the brief: the product description, objective, audience, medium, reach, tone, language, word limit and terms to include or avoid. On later rounds it rewrites its last draft to address the reviewer's notes.
+2. **Reviewer** checks the draft in two ways. Rules check what can be measured: the word limit and the terms to include or avoid. An editor model scores from 1 to 5 what rules cannot judge: fit with the objective, audience, medium and tone, and accuracy (no claims beyond the product description). The draft is approved when it passes the rules and every score is 4 or more. Otherwise it returns to the writer with the rule issues and the editor's feedback.
 
-This demo showcases a multi-agent system with two agents orchestrated by LangGraph:
+The loop ends when a draft is approved or after `max_rounds` rounds (3 by default, at most 5). If the editor model fails, the rules alone decide that round. If the writer model fails, the API returns 502.
 
--   **Planner Agent**: Decomposes high-level goals into actionable steps
--   **Worker Agent**: Executes steps using LangChain tools (math, search, etc.)
+## Run locally
 
-All telemetry is exported via OpenTelemetry to Grafana Alloy, which:
-
--   Routes **everything** (traces, logs, metrics) → **LGTM stack** (Tempo/Loki/Prometheus)
--   Routes **only GenAI/LLM spans** → **Langfuse** via OTLP/HTTP with Basic Auth
-
-## 🏗️ Architecture
-
-```
-┌─────────────┐
-│  FastAPI    │
-│   App       │────┐
-└─────────────┘    │
-                   │ OTLP/HTTP
-                   ▼
-           ┌─────────────┐
-           │   Alloy     │
-           └──────┬──────┘
-                  │
-         ┌────────┴────────┐
-         │                 │
-         ▼                 ▼
-    ┌────────┐        ┌──────────┐
-    │  LGTM  │        │ Langfuse │
-    │ Stack  │        │(GenAI)   │
-    └────────┘        └──────────┘
-  (Tempo/Loki/
-   Prometheus)
-```
-
-## 🚀 Quick Start
-
-### Prerequisites
-
--   Python 3.12+
--   Docker and Docker Compose
--   (Optional) OpenAI API key for real LLM usage
-
-### Installation
-
-1. **Clone the repository:**
+Requires Python 3.12, [uv](https://docs.astral.sh/uv/), Docker and Docker Compose.
 
 ```bash
-git clone <repository-url>
-cd agentic-observability
+uv sync --locked --python 3.12
+docker compose -f docker/docker-compose.observability.yml up -d
+LLM_PROVIDER=stub uv run --locked uvicorn src.main:app --host 0.0.0.0 --port 8765
 ```
 
-2. **Install dependencies:**
+Alloy scrapes the app on port 8765 via `host.docker.internal`, so the app must listen on an address the Alloy container can reach. `--host 0.0.0.0` also exposes the unauthenticated API to your local network. On a shared network, bind the app to the Docker bridge gateway instead (for example `--host 172.17.0.1`; see `docker network inspect bridge`) and set `OBSERVABILITY_APP_HOST` to that address before starting Compose. The published ports of the observability services bind to loopback. Grafana listens on port 3000 with local demo credentials `admin` / `admin`. The stack runs Loki 3 (TSDB, schema v13) and Tempo 3 (data in `/var/tempo`). Data volumes from the earlier Loki 2.9 / Tempo 2.2 setup are not migrated: remove them with `docker compose -f docker/docker-compose.observability.yml down -v` before the first start. Alloy listens on 8888 and receives OTLP/HTTP on 4320.
+
+From a second terminal:
 
 ```bash
-pip install -e .
+curl -fsS http://localhost:8765/health
+for example in headphones_instagram coffee_radio bike_billboard; do
+  curl -fsS http://localhost:8765/run \
+    -H 'Content-Type: application/json' --data-binary "@examples/$example.json"
+  printf '\n'
+done
 ```
 
-3. **Configure environment variables:**
+| Example | Medium | Constraints |
+| --- | --- | --- |
+| [Headphones](examples/headphones_instagram.json) | Instagram post | 45 words; must include "cancelación de ruido" and "129 euros"; avoid "barato". |
+| [Coffee shop](examples/coffee_radio.json) | 20-second local radio spot | 55 words; must include the address; warm tone with humour. |
+| [E-bike](examples/bike_billboard.json) | Motorway billboard | 10 words, read in 3 seconds; up to 4 rounds. |
 
-Create a `.env` file in the project root (this file is excluded from git via `.gitignore`):
+See `/docs` for the brief schema. Each response includes a `trace_id`, a `status` (`approved` or `max_rounds_reached`), the final `ad` and every round: its draft, rule `issues`, editor `scores` and `feedback`, and `review_source` (`fallback` when the editor model failed and only the rules applied). With the stub provider, the first headphones draft leaves out a required term, so the reviewer sends it back once.
+
+## Run everything in Docker Compose with LM Studio
+
+The `app` profile builds the API from the [Dockerfile](Dockerfile) and runs it next to LGTM and Langfuse. This setup uses a model served by LM Studio on the host:
 
 ```bash
-# Deployment
-DEPLOYMENT_ENV=dev
-
-# OpenTelemetry (app → Alloy)
-OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4320
-
-# Langfuse (for Alloy exporter)
-LANGFUSE_PUBLIC_KEY=pk_...
-LANGFUSE_SECRET_KEY=sk_...
-LANGFUSE_OTEL_ENDPOINT=https://cloud.langfuse.com/api/public/otel
-
-# LLM Provider (optional - defaults to stub mode)
-LLM_PROVIDER=openai
-MODEL_NAME=gpt-4o-mini
-OPENAI_API_KEY=sk-...
+docker compose --env-file docker/langfuse.local.env.example \
+  --env-file docker/lmstudio.local.env.example \
+  -f docker/docker-compose.observability.yml up -d --build --wait --wait-timeout 300
 ```
 
-Alternatively, you can set environment variables directly in your shell:
+Start LM Studio's server on port 1234 first and set `MODEL_NAME` in [lmstudio.local.env.example](docker/lmstudio.local.env.example) to the model id listed at `http://127.0.0.1:1234/v1/models` (default `qwen3-8b`). The container reaches it at `http://host.docker.internal:1234/v1`, sends OTLP to `alloy:4318`, and Alloy scrapes it at `ad-writer:8765`. The API is published on `127.0.0.1:8765`, so the `curl` examples below work unchanged. Rebuild with `--build` after code changes.
+
+## Run Langfuse locally
+
+Enable the optional Compose profile with the demo environment file:
 
 ```bash
-# Deployment
-export DEPLOYMENT_ENV=dev
+docker compose --env-file docker/langfuse.local.env.example \
+  -f docker/docker-compose.observability.yml up -d --wait --wait-timeout 180
+```
 
-# OpenTelemetry (app → Alloy)
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4320
+This starts Langfuse v4 (web app and worker), PostgreSQL, Redis, ClickHouse and RustFS (S3-compatible storage). Compose creates the event bucket and Langfuse provisions the **Ad Writer** project on first boot. Alloy uses the project's demo keys and the internal OTLP endpoint at `http://langfuse-web:3000/api/public/otel`.
 
-# Langfuse (for Alloy exporter)
-export LANGFUSE_PUBLIC_KEY=pk_...
-export LANGFUSE_SECRET_KEY=sk_...
+Open `http://localhost:3001` and sign in with `demo@example.test` / `ad-writer-demo`. The bundled credentials are for synthetic data on this loopback-only demo. Grafana remains on port 3000. Use `LANGFUSE_LOCAL_PORT` to change the Langfuse host port. Storage services are reachable only within Docker.
+
+Langfuse v4 needs ClickHouse 25.12 or later. Compose pins 25.12, because ClickHouse 26.8 failed Langfuse 4.97's migrations on a fresh install. Volumes created by the earlier Langfuse v3 profile need the official [v3 to v4 upgrade guide](https://langfuse.com/self-hosting/upgrade/upgrade-guides/upgrade-v3-to-v4); for synthetic demo data, `down -v` and a fresh start is simpler.
+
+Run the API and submit an example as above. After ingestion, search for the response's `trace_id` in Langfuse and Tempo. Allow a short delay for Alloy's batch and Langfuse's worker.
+
+To stop both stacks while keeping their data:
+
+```bash
+docker compose --env-file docker/langfuse.local.env.example \
+  -f docker/docker-compose.observability.yml down
+```
+
+## Explore the same run in LGTM and Langfuse
+
+Open the **Ad writer agents** dashboard in Grafana. It starts with the four golden signals (latency, traffic, errors and saturation), followed by model calls, ad quality (outcomes, editor scores and why drafts are sent back), tokens, and the latest ads and warnings with links to their traces. Use the response's `trace_id` in Tempo and to search correlated Loki logs. Prometheus receives application metrics via Alloy. The app also exposes `/metrics`.
+
+Alloy sends operational traces, logs and metrics to LGTM. The optional Langfuse exporter sends the marked request, workflow, agent, tool and generation spans. Both destinations share a trace ID. The trace input is the brief and its output is the final ad and status. Each round adds `agent.write` with its `writer.draft_ad` generation, then `agent.review` with `tool.check_constraints` and the `review.judge_ad` generation. Langfuse shows each generation as a chat (system prompt, user prompt and reply) with the model parameters and token usage; the editor's reply holds its scores. Replies the app rejects are marked with level `WARNING`. Filter the Tracing view by type `GENERATION` to list only the model calls.
+
+### Product dashboard in Langfuse
+
+Grafana answers whether the service works; this dashboard answers whether the ads are any good. With the stack up, create it once per Langfuse project (and again after deleting the volumes):
+
+```bash
+python observability/langfuse/product_dashboard.py
+```
+
+It prints the links to the **Ad Writer: product review** dashboard and to the **Ads to review by a person** queue. Read it from top to bottom; each row answers one question:
+
+1. **Can we publish what it writes?** Ads ready to publish, ready first time, ads written and the wait.
+2. **What should we fix first?** The problems left in the final ads, and those of the first drafts: length, required or banned words, or an editor criterion scored below 4.
+3. **Where does it work?** Results and remaining problems by channel, worst channel first.
+4. **Is it improving, and is it used?** Ads ready to publish and ads written over time.
+5. **Do people agree?** The scores people give in the review queue.
+
+All quality figures are the AI editor's own opinion until people score some ads. The script puts the latest approved and rejected ads in the review queue; scoring them from 1 to 5 fills in **What do people think of the ads?**. The queue mixes approved and rejected ads on purpose, so its average does not describe all ads. Run it again to queue newer ads, or with `--replace` to rebuild the dashboard after editing its tiles in the script.
+
+The figures are scores that the API sends to Langfuse when an ad finishes, so ads written before this feature have none. The problems are categorical scores, `first_draft_problem` and `final_ad_problem`, one per problem. The local profile enables it through `LANGFUSE_LOCAL_URL`. For an API running outside Compose, set `LANGFUSE_SCORES_URL=http://127.0.0.1:3001`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`. Without `LANGFUSE_SCORES_URL` no scores are sent. The free-text medium is grouped into a channel tag (`CHANNELS` in `src/brief.py`).
+
+### Use a hosted Langfuse project
+
+Start Alloy without the local profile's environment file and supply the hosted project's endpoint and keys:
+
+```bash
+export LANGFUSE_ENABLED=true
 export LANGFUSE_OTEL_ENDPOINT=https://cloud.langfuse.com/api/public/otel
-
-# LLM Provider (optional - defaults to stub mode)
-export LLM_PROVIDER=openai
-export MODEL_NAME=gpt-4o-mini
-export OPENAI_API_KEY=sk-...
+# Provide LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY through your environment.
+docker compose -f docker/docker-compose.observability.yml up -d alloy
 ```
 
-**Security Note**: Never commit `.env` files or sensitive credentials to version control. The `.gitignore` file is configured to exclude these files automatically.
+Use the OTLP endpoint for your Langfuse region. Langfuse export is disabled by default. Once enabled, submit a fresh example and search its trace ID in Langfuse. The trace shows each round's agents, the rule check and both generations.
 
-4. **Start the observability stack:**
+Set `OTEL_EXPORTER_OTLP_ENDPOINT` to override the default OTLP/HTTP endpoint at `http://127.0.0.1:4320`.
+
+## Choose a model provider
+
+Model choice and telemetry routing are independent. The rule checks and the approval threshold always run in the API process. The provider writes the drafts and scores them as the editor. The writer runs at temperature 0.7 for variety between rewrites, the editor at 0 for consistent verdicts.
+
+| `LLM_PROVIDER` | Writer and editor | Default model |
+| --- | --- | --- |
+| `stub` (default) | Deterministic drafts and approvals with no server or API key. | — |
+| `ollama` | A local Ollama server, using its OpenAI-compatible chat endpoint. | `qwen2.5:0.5b` |
+| `lmstudio` | An LM Studio server, using its OpenAI-compatible chat endpoint (`LMSTUDIO_BASE_URL`, default `http://127.0.0.1:1234/v1`). | `qwen3-8b` |
+| `openai` | OpenAI, using `OPENAI_API_KEY` from the environment. | `gpt-4o-mini` |
+
+### Use Ollama
+
+Compose does not run a model server. Install [Ollama](https://ollama.com) on the host and download the model once with `ollama pull qwen2.5:0.5b`, then run the API:
 
 ```bash
-docker-compose -f docker/docker-compose.observability.yml up -d
+LLM_PROVIDER=ollama uv run --locked uvicorn src.main:app --host 0.0.0.0 --port 8765
 ```
 
-**Note**: Make sure to create a `.env` file with your environment variables (see step 3). The `.gitignore` file is configured to exclude sensitive files like `.env` from version control.
+Use `MODEL_NAME` to select another model installed in Ollama. Override `OLLAMA_BASE_URL` if Ollama is listening elsewhere, including the `/v1` path. Its default is `http://127.0.0.1:11434/v1`. No OpenAI key is needed. To run the API in Compose instead, set `LLM_PROVIDER=ollama` and `MODEL_NAME` in the environment file; the container reaches Ollama at `http://host.docker.internal:11434/v1`.
 
-5. **Run the application:**
+To use OpenAI, set `LLM_PROVIDER=openai` and supply `OPENAI_API_KEY`. If a provider call fails, the app logs a warning with the error type, marks the generation span as an error and increments `ai_request_errors_total`; an editor failure falls back to the rules and a writer failure returns 502. The stub reports simulated token usage (word counts) under the model name `ad-writer-stub`, so the token panels and the Langfuse generation have data without a model server. Use Ollama or OpenAI for real counts.
+
+With `lmstudio`, `MODEL_NO_THINK` defaults to `true` and appends Qwen3's `/no_think` to the system prompt, because reasoning would otherwise consume the 600-token budget and leave an empty reply. Set `MODEL_NO_THINK=false` for models without that switch.
+
+`qwen2.5:0.5b` is enough to run the loop, but its editor replies are often invalid JSON and its drafts rarely meet the brief. Use a larger model, such as `qwen3-8b` in LM Studio, for meaningful results. Small models also count words poorly, so tight limits like the billboard's can take several rounds.
+
+## Tests
 
 ```bash
-uvicorn src.main:app --host 0.0.0.0 --port 8000
+LLM_PROVIDER=stub uv run --locked python -m unittest discover -s tests -v
 ```
 
-Or use the built-in runner:
+The tests cover the revision loop and its round limit, editor feedback reaching the writer, the rule checks, brief validation (including its HTTP metrics), writer and editor failures, rejection of invalid model replies, the trace hierarchy with its Langfuse input and output, the product scores, the providers and the dashboard variables. The tests set `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER` and `OTEL_LOGS_EXPORTER` to `none`, which the app honours, and clear `LANGFUSE_SCORES_URL`, so they send no telemetry to a running stack even when a local `.env` sets OTLP endpoints. CI also validates the Compose file and the dashboard JSON. GitHub Actions runs the same suite using the locked dependencies.
+
+### Load test
+
+With the stack running, put the API under load and watch the dashboard:
 
 ```bash
-python -m src.main
+python tests/load_test.py --users 50 --rps 50 --seconds 180
 ```
 
-## 📡 API Endpoints
-
-### `POST /run`
-
-Execute a multi-agent task.
-
-**Request:**
-
-```json
-{
-    "goal": "Calculate the sum of 15 and 27, then search for information about AI agents",
-    "user_id": "user123",
-    "session_id": "session456"
-}
-```
-
-**Response:**
-
-```json
-{
-    "trace_id": "a1b2c3d4e5f6...",
-    "goal": "Calculate the sum of 15 and 27...",
-    "steps": [
-        { "step_id": 1, "description": "Calculate sum", "tool": "math" },
-        {
-            "step_id": 2,
-            "description": "Search for AI agents",
-            "tool": "search"
-        }
-    ],
-    "outputs": [
-        {
-            "step_id": 1,
-            "status": "completed",
-            "output": "42",
-            "tool_used": "math"
-        },
-        {
-            "step_id": 2,
-            "status": "completed",
-            "output": "[Search results...]",
-            "tool_used": "search"
-        }
-    ],
-    "latency_ms": 1234
-}
-```
-
-### `GET /health`
-
-Health check endpoint.
-
-### `GET /metrics`
-
-Prometheus metrics endpoint (infrastructure metrics only).
-
-## 🔧 Configuration
-
-### LLM Providers
-
-The application supports two LLM modes:
-
-1. **OpenAI** (requires API key):
-
-    ```bash
-    export LLM_PROVIDER=openai
-    export OPENAI_API_KEY=sk-...
-    ```
-
-2. **Stub Mode** (default, no API key needed):
-    - Generates realistic token/cost estimates
-    - Creates proper OpenTelemetry spans with GenAI attributes
-    - Useful for testing and development
-
-### Observability Ports
-
-The docker-compose setup uses these ports (adjusted to avoid conflicts):
-
--   **Alloy**:
-    -   OTLP gRPC: `4319` (host) → `4317` (container)
-    -   OTLP HTTP: `4320` (host) → `4318` (container)
-    -   Alloy UI: `8888`
--   **Grafana**: `3000`
--   **Prometheus**: `9090`
--   **Tempo**: `3200` (query), `4317/4318` (OTLP)
--   **Loki**: `3100`
-
-Update `OTEL_EXPORTER_OTLP_ENDPOINT` to match your Alloy HTTP endpoint:
-
-```bash
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4320
-```
-
-## 📊 Observability
-
-### Telemetry Routing
-
-**Grafana Alloy** acts as the central collector:
-
--   **LGTM Stack** receives:
-
-    -   All traces → Tempo
-    -   All logs → Loki
-    -   All metrics → Prometheus
-
--   **Langfuse** receives:
-    -   Only GenAI/LLM spans (filtered by `gen_ai.system` attribute)
-    -   Sent via OTLP/HTTP with Basic Auth
-    -   Includes: latency, token usage, cost, model info, user/session context
-
-### GenAI Span Attributes
-
-All LLM calls are instrumented with semantic convention attributes:
-
--   `gen_ai.system` - Provider (e.g., "openai", "stub")
--   `gen_ai.request.model` - Model name
--   `gen_ai.usage.input_tokens` - Input token count
--   `gen_ai.usage.output_tokens` - Output token count
--   `gen_ai.usage.total_tokens` - Total tokens
--   `gen_ai.latency_ms` - Request latency
--   `gen_ai.usage.cost` - Estimated cost (USD)
--   `gen_ai.prompt` - Hashed/summarized prompt (privacy-safe)
--   `gen_ai.completion` - Hashed/summarized completion
--   `langfuse.user.id` - User identifier
--   `langfuse.session.id` - Session identifier
-
-### Accessing Dashboards
-
-1. **Grafana**: http://localhost:3000
-
-    - Default credentials: `admin` / `admin`
-    - Pre-provisioned datasources: Tempo, Loki, Prometheus
-    - Dashboard: `demo-agent.json` in `observability/grafana/dashboards/`
-
-2. **Prometheus**: http://localhost:9090
-
-3. **Alloy UI**: http://localhost:8888
-
-4. **Langfuse**: https://cloud.langfuse.com (your project)
-
-## 📁 Project Structure
-
-```
-agentic-observability/
-├── src/
-│   ├── agents/
-│   │   ├── __init__.py
-│   │   ├── planner.py          # Planner agent (goal decomposition)
-│   │   └── worker.py            # Worker agent (step execution)
-│   ├── instrumentation/
-│   │   ├── __init__.py
-│   │   ├── otel.py              # OpenTelemetry setup
-│   │   ├── logging.py           # Logging configuration
-│   │   └── metrics.py           # Prometheus metrics
-│   ├── __init__.py
-│   ├── config.py                # Configuration management
-│   ├── graph.py                 # LangGraph orchestration
-│   ├── llm.py                   # LLM factory (OpenAI/Stub)
-│   └── main.py                  # FastAPI application
-├── observability/
-│   ├── alloy/
-│   │   └── config.alloy.hcl     # Alloy configuration
-│   ├── grafana/
-│   │   ├── dashboards/
-│   │   │   └── demo-agent.json  # Grafana dashboard
-│   │   └── provisioning/
-│   │       └── datasources/
-│   │           └── datasources.yaml  # Datasource provisioning
-│   ├── loki/
-│   │   └── loki.yaml            # Loki configuration
-│   ├── prometheus/
-│   │   └── prometheus.yaml     # Prometheus configuration
-│   └── tempo/
-│       ├── tempo.yaml           # Tempo configuration
-│       └── tempo-overrides.yaml # Tempo overrides
-├── docker/
-│   └── docker-compose.observability.yml  # Observability stack
-├── pyproject.toml               # Python dependencies and project config
-├── .gitignore                   # Git ignore rules
-└── README.md                    # This file
-```
-
-**Note**: The `observability/` folder contains the main configuration files used by the observability stack. The `docker/observability/` folder contains Docker-specific configurations. Generated files like `ai_multiagent_demo.egg-info/` and `__pycache__/` directories are excluded by `.gitignore`.
-
-## ✨ Features
-
--   ✅ **Multi-Agent System**: Planner + Worker agents orchestrated with LangGraph
--   ✅ **Dual Observability**: Full telemetry to LGTM, filtered GenAI spans to Langfuse
--   ✅ **Stub Mode**: Works without API keys, generates realistic telemetry
--   ✅ **OpenTelemetry**: Complete instrumentation with GenAI semantic conventions
--   ✅ **Production Ready**: Proper error handling, logging, metrics
--   ✅ **Trace ID Visibility**: Trace IDs in responses, logs, and spans
--   ✅ **Prometheus Metrics**: Infrastructure metrics exposed at `/metrics`
-
-## 🧪 Testing
-
-### Test with Stub Mode (No API Key)
-
-```bash
-export LLM_PROVIDER=stub
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4320
-python -m src.main
-```
-
-Then test the endpoint:
-
-```bash
-curl -X POST http://localhost:8000/run \
-  -H "Content-Type: application/json" \
-  -d '{
-    "goal": "Calculate 10 + 20",
-    "user_id": "test_user",
-    "session_id": "test_session"
-  }'
-```
-
-### Verify Observability
-
-1. Check traces in Grafana: Navigate to Explore → Tempo
-2. Check logs in Grafana: Navigate to Explore → Loki
-3. Check metrics in Grafana: Navigate to Explore → Prometheus
-4. Check Langfuse: Verify GenAI spans appear in your Langfuse project
-
-## 🔍 Troubleshooting
-
-### Alloy not receiving traces
-
--   Verify `OTEL_EXPORTER_OTLP_ENDPOINT` points to Alloy's HTTP endpoint
--   Check Alloy logs: `docker logs alloy`
--   Access Alloy UI at http://localhost:8888
--   Verify the observability stack is running: `docker ps`
-
-### Langfuse not receiving spans
-
--   Verify `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` are set
--   Check that spans have `gen_ai.system` attribute (required for filtering)
--   Review Alloy logs for export errors
--   Verify Langfuse endpoint is accessible: `curl -I https://cloud.langfuse.com/api/public/otel`
-
-### Port conflicts
-
-If ports are already in use, modify `docker-compose.observability.yml` to change port mappings.
-
-### Environment variables not loading
-
--   Ensure `.env` file exists in the project root
--   Verify environment variables are set correctly (no quotes needed in `.env` file)
--   Check that `python-dotenv` is installed (included in dependencies)
--   Restart the application after changing environment variables
-
-## 📚 Dependencies
-
-See `pyproject.toml` for full dependency list. Key dependencies:
-
--   `fastapi` - Web framework
--   `langchain` / `langchain-openai` - LLM integration
--   `langgraph` - Agent orchestration
--   `opentelemetry-*` - Observability SDK
--   `prometheus-client` - Metrics export
--   `python-dotenv` - Environment variable management
-
-## 🔒 Security
-
--   The `.gitignore` file is configured to exclude sensitive files:
-    -   `.env` files (environment variables)
-    -   Secrets, keys, and certificates
-    -   Python cache files (`__pycache__/`, `*.pyc`)
-    -   Virtual environments (`venv/`, `env/`)
-    -   Build artifacts and distribution files
-
-Always keep your API keys and credentials secure. Never commit them to version control.
-
-## 📄 License
-
-This project is provided as-is for demonstration purposes.
-
-## 🤝 Contributing
-
-This is a demo project. Feel free to fork and modify as needed.
+`--users` request ads and wait for each one, so the model server limits how many finish. `--rps` adds quick requests that never reach the model, two thirds of them invalid. Requests in progress finish after `--seconds`, which can take some minutes more. The API runs 40 ads at a time and queues the rest, so load alone slows ads down rather than failing them. To see model failures (502), stop the model server for a moment during the test. Each ad leaves a trace in Langfuse and Tempo.

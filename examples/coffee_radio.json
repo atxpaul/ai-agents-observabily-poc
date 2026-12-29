@@ -1,0 +1,15 @@
+{
+  "product": "Cafetería La Tostadora, en la calle Mayor 12 de Valladolid. Tuesta su propio café de especialidad cada semana. Abre de lunes a sábado de 7:30 a 20:00. Este mes, el segundo café del día es gratis presentando el ticket del primero.",
+  "objective": "Atraer clientes nuevos del barrio por las mañanas",
+  "audience": "Vecinos y trabajadores del centro de Valladolid",
+  "medium": "Cuña de radio local de 20 segundos, leída por un locutor",
+  "reach": "Local (Valladolid)",
+  "tone": "Cálido y con un toque de humor",
+  "max_words": 55,
+  "must_include": [
+    "calle Mayor 12"
+  ],
+  "must_avoid": [
+    "promoción"
+  ]
+}

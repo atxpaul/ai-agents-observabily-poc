@@ -1,108 +1,68 @@
-"""LangGraph orchestration for multi-agent system."""
-from typing import TypedDict, Annotated, List, Dict, Any
-from opentelemetry import trace
-from langgraph.graph import StateGraph, END
-from src.agents.planner import plan_goal
-from src.agents.worker import execute_step
+"""Writer and reviewer in a bounded LangGraph loop: rewrite until approved or out of rounds."""
+
+import json
+from typing import TypedDict
+
+from langgraph.graph import END, START, StateGraph
+
+from src.agents.reviewer import review
+from src.agents.writer import write
+from src.brief import AdBrief, Round
+from src.instrumentation.metrics import ai_metrics
+from src.instrumentation.otel import observation
 
 
-tracer = trace.get_tracer(__name__)
+class AdState(TypedDict, total=False):
+    brief: AdBrief
+    draft: str
+    rounds: list[Round]
 
 
-class AgentState(TypedDict):
-    """State for the agent graph."""
-    goal: str
-    steps: List[Dict[str, Any]]
-    outputs: List[Dict[str, Any]]
-    current_step_index: int
+def write_node(state: AdState) -> dict:
+    name = "writer"
+    rounds = state.get("rounds", [])
+    previous = rounds[-1] if rounds else None
+    ai_metrics.record_agent_run(name)
+    with observation("agent.write", "agent") as span:
+        span.set_attribute("ad.round", len(rounds) + 1)
+        span.set_attribute("langfuse.observation.input", json.dumps({
+            "round": len(rounds) + 1,
+            "changes_requested": (previous.issues + ([previous.feedback] if previous.feedback else []))
+            if previous else [],
+        }, ensure_ascii=False))
+        draft = write(state["brief"], previous)
+        span.set_attribute("langfuse.observation.output", draft)
+    ai_metrics.record_agent_success(name)
+    return {"draft": draft}
 
 
-def planner_node(state: AgentState) -> AgentState:
-    """Planner node: decompose goal into steps."""
-    with tracer.start_as_current_span("graph.planner") as span:
-        goal = state["goal"]
-        steps = plan_goal(goal)
-        span.set_attribute("graph.steps_planned", len(steps))
-        return {
-            **state,
-            "steps": steps,
-            "current_step_index": 0,
-        }
+def review_node(state: AdState) -> dict:
+    name = "reviewer"
+    rounds = state.get("rounds", [])
+    ai_metrics.record_agent_run(name)
+    with observation("agent.review", "agent") as span:
+        result = review(state["brief"], state["draft"], len(rounds) + 1)
+        span.set_attribute("ad.round", result.round)
+        span.set_attribute("ad.approved", result.approved)
+        span.set_attribute("langfuse.observation.input", state["draft"])
+        span.set_attribute("langfuse.observation.output", json.dumps({
+            "approved": result.approved, "issues": result.issues, "scores": result.scores,
+            "feedback": result.feedback,
+            "review_source": result.review_source,
+        }, ensure_ascii=False))
+    ai_metrics.record_agent_success(name)
+    return {"rounds": rounds + [result]}
 
 
-def worker_node(state: AgentState) -> AgentState:
-    """Worker node: execute current step."""
-    with tracer.start_as_current_span("graph.worker") as span:
-        steps = state["steps"]
-        current_index = state["current_step_index"]
-        outputs = state.get("outputs", [])
-
-        if current_index < len(steps):
-            step = steps[current_index]
-            result = execute_step(step)
-            outputs.append(result)
-            span.set_attribute("graph.step_executed", current_index)
-
-        return {
-            **state,
-            "outputs": outputs,
-            "current_step_index": current_index + 1,
-        }
+def next_step(state: AdState) -> str:
+    last = state["rounds"][-1]
+    return END if last.approved or last.round >= state["brief"].max_rounds else "write"
 
 
-def decider_node(state: AgentState) -> str:
-    """Decider node: check if more steps need execution."""
-    steps = state["steps"]
-    current_index = state["current_step_index"]
-
-    if current_index < len(steps):
-        return "worker"
-    else:
-        return END
-
-
-def create_graph() -> StateGraph:
-    """Create and compile the agent graph."""
-    workflow = StateGraph(AgentState)
-
-    # Add nodes
-    workflow.add_node("planner", planner_node)
-    workflow.add_node("worker", worker_node)
-
-    # Define edges
-    workflow.set_entry_point("planner")
-    workflow.add_conditional_edges(
-        "planner",
-        lambda state: "worker"
-    )
-    workflow.add_conditional_edges(
-        "worker",
-        decider_node
-    )
-
-    return workflow.compile()
-
-
-def run_agent_graph(goal: str) -> Dict[str, Any]:
-    """Run the complete agent graph."""
-    with tracer.start_as_current_span("graph.run") as span:
-        span.set_attribute("graph.goal", goal[:100])
-
-        graph = create_graph()
-
-        initial_state = {
-            "goal": goal,
-            "steps": [],
-            "outputs": [],
-            "current_step_index": 0,
-        }
-
-        final_state = graph.invoke(initial_state)
-
-        span.set_attribute("graph.steps_completed",
-                           len(final_state["outputs"]))
-
-        return {
-            "steps": final_state["steps"],
-            "outputs": final_state["outputs"],
-        }
+workflow = StateGraph(AdState)
+workflow.add_node("write", write_node)
+workflow.add_node("review", review_node)
+workflow.add_edge(START, "write")
+workflow.add_edge("write", "review")
+workflow.add_conditional_edges("review", next_step, ["write", END])
+graph = workflow.compile()

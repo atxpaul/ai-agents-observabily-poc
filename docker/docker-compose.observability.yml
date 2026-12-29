@@ -1,17 +1,91 @@
+x-local-network: &local-network
+  NO_PROXY: localhost,127.0.0.1,ad-writer,alloy,tempo,loki,prometheus,grafana,langfuse-web,langfuse-postgres,langfuse-redis,langfuse-clickhouse,langfuse-storage,host.docker.internal,${OBSERVABILITY_SUBNET:-172.28.247.0/24}
+  no_proxy: localhost,127.0.0.1,ad-writer,alloy,tempo,loki,prometheus,grafana,langfuse-web,langfuse-postgres,langfuse-redis,langfuse-clickhouse,langfuse-storage,host.docker.internal,${OBSERVABILITY_SUBNET:-172.28.247.0/24}
+x-langfuse: &langfuse
+  profiles: [langfuse]
+  networks: [observability]
+x-langfuse-dependencies: &langfuse-dependencies
+  langfuse-postgres:
+    condition: service_healthy
+  langfuse-redis:
+    condition: service_healthy
+  langfuse-clickhouse:
+    condition: service_healthy
+  langfuse-storage-init:
+    condition: service_completed_successfully
+x-langfuse-environment: &langfuse-environment
+  <<: *local-network
+  NEXTAUTH_URL: http://localhost:${LANGFUSE_LOCAL_PORT:-3001}
+  DATABASE_URL: postgresql://langfuse:${LANGFUSE_LOCAL_DB_PASSWORD:-demo-postgres}@langfuse-postgres:5432/langfuse
+  SALT: ${LANGFUSE_LOCAL_SALT:-ad-writer-demo-salt}
+  ENCRYPTION_KEY: ${LANGFUSE_LOCAL_ENCRYPTION_KEY:-0000000000000000000000000000000000000000000000000000000000000000}
+  TELEMETRY_ENABLED: 'false'
+  CLICKHOUSE_MIGRATION_URL: clickhouse://langfuse-clickhouse:9000
+  CLICKHOUSE_URL: http://langfuse-clickhouse:8123
+  CLICKHOUSE_USER: langfuse
+  CLICKHOUSE_PASSWORD: ${LANGFUSE_LOCAL_CLICKHOUSE_PASSWORD:-demo-clickhouse}
+  CLICKHOUSE_CLUSTER_ENABLED: 'false'
+  REDIS_HOST: langfuse-redis
+  REDIS_PORT: '6379'
+  REDIS_AUTH: ${LANGFUSE_LOCAL_REDIS_PASSWORD:-demo-redis}
+  LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_EVENT_UPLOAD_REGION: us-east-1
+  LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://langfuse-storage:9000
+  LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: 'true'
+  LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: langfuse-local
+  LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${LANGFUSE_LOCAL_STORAGE_PASSWORD:-demo-object-storage}
 services:
+  # The API itself, built from the repository's Dockerfile.
+  ad-writer:
+    profiles: [app]
+    build:
+      context: ..
+    image: ad-writer:local
+    container_name: ad-writer
+    depends_on: [alloy]
+    ports:
+      - "127.0.0.1:8765:8765"
+    environment:
+      <<: *local-network
+      DEPLOYMENT_ENV: ${DEPLOYMENT_ENV:-dev}
+      LLM_PROVIDER: ${LLM_PROVIDER:-stub}
+      MODEL_NAME: ${MODEL_NAME:-}
+      MODEL_NO_THINK: ${MODEL_NO_THINK:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      # Model servers on the host (LM Studio, Ollama) are reached via host.docker.internal.
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1}
+      LMSTUDIO_BASE_URL: ${LMSTUDIO_BASE_URL:-http://host.docker.internal:1234/v1}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
+      # Product scores go to the local Langfuse only; empty disables them.
+      LANGFUSE_SCORES_URL: ${LANGFUSE_LOCAL_URL:-}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_LOCAL_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_LOCAL_SECRET_KEY:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - observability
+
   alloy:
-    image: grafana/alloy:latest
+    image: grafana/alloy:v1.22.1@sha256:74a1164f67d9ca7aa08e2d83cbe757bfcc1347376f89b90ac41ab1b668881ee9
     container_name: alloy
     ports:
-      - "4319:4317" # OTLP gRPC (changed to avoid conflict)
-      - "4320:4318" # OTLP HTTP (changed to avoid conflict)
-      - "8888:8888" # Alloy UI
+      - "127.0.0.1:4319:4317" # OTLP gRPC (changed to avoid conflict)
+      - "127.0.0.1:4320:4318" # OTLP HTTP (changed to avoid conflict)
+      - "127.0.0.1:8888:8888" # Alloy UI
     volumes:
-      - ../observability/alloy/config.alloy.hcl:/etc/alloy/config.alloy.hcl
+      - ../observability/alloy/config.alloy.hcl:/etc/alloy/config.alloy.hcl:ro
     environment:
-      - LANGFUSE_PUBLIC_KEY=${LANGFUSE_PUBLIC_KEY}
-      - LANGFUSE_SECRET_KEY=${LANGFUSE_SECRET_KEY}
-      - LANGFUSE_OTEL_ENDPOINT=${LANGFUSE_OTEL_ENDPOINT:-https://cloud.langfuse.com/api/public/otel}
+      <<: *local-network
+      LANGFUSE_ENABLED: ${LANGFUSE_LOCAL_ENABLED:-${LANGFUSE_ENABLED:-false}}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_LOCAL_PUBLIC_KEY:-${LANGFUSE_PUBLIC_KEY:-disabled}}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_LOCAL_SECRET_KEY:-${LANGFUSE_SECRET_KEY:-disabled}}
+      LANGFUSE_OTEL_ENDPOINT: ${LANGFUSE_LOCAL_OTEL_ENDPOINT:-${LANGFUSE_OTEL_ENDPOINT:-https://cloud.langfuse.com/api/public/otel}}
+      APP_METRICS_TARGET: ${APP_METRICS_TARGET:-host.docker.internal:8765}
     command:
       [
         "run",
@@ -19,16 +93,17 @@ services:
         "/etc/alloy/config.alloy.hcl",
       ]
     extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - "host.docker.internal:${OBSERVABILITY_APP_HOST:-host-gateway}"
     networks:
       - observability
 
   # LGTM Stack - Loki (Logs)
   loki:
-    image: grafana/loki:2.9.0
+    environment: *local-network
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
     container_name: loki
     ports:
-      - "3100:3100"
+      - "127.0.0.1:3100:3100"
     volumes:
       - loki-data:/loki
       - ../observability/loki/loki.yaml:/etc/loki/local-config.yaml:ro
@@ -38,10 +113,11 @@ services:
 
   # LGTM Stack - Prometheus (Metrics)
   prometheus:
-    image: prom/prometheus:latest
+    environment: *local-network
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     container_name: prometheus
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     volumes:
       - ../observability/prometheus/prometheus.yaml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
@@ -58,43 +134,159 @@ services:
 
   # LGTM Stack - Tempo (Traces)
   tempo:
-    image: grafana/tempo:2.2.0
+    environment: *local-network
+    image: grafana/tempo:3.1.2@sha256:9864b014568ad47fb5e8aab0a7b177c93fd4c0de73d80b2d7375a17cf0b0a731
     container_name: tempo
     ports:
-      - "3200:3200" # Tempo
-      - "9095:9095" # Tempo metrics
-      - "4317:4317" # OTLP gRPC
-      - "4318:4318" # OTLP HTTP
+      - "127.0.0.1:3200:3200" # Tempo
+    # OTLP (4317/4318) stays on the Docker network: the app sends to Alloy on 4320.
     volumes:
-      - tempo-data:/tmp/tempo
+      - tempo-data:/var/tempo
       - ../observability/tempo/tempo.yaml:/etc/tempo.yaml:ro
-      - ../observability/tempo/tempo-overrides.yaml:/etc/tempo-overrides.yaml:ro
     command: -config.file=/etc/tempo.yaml
     networks:
       - observability
 
   # LGTM Stack - Grafana (Visualization)
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:13.3.3@sha256:0446304a3080a17bd1a795e37471547791d04ca3a72f40279013202e04a61e64
     container_name: grafana
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     volumes:
       - grafana-data:/var/lib/grafana
       - ../observability/grafana/provisioning:/etc/grafana/provisioning:ro
       - ../observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
     environment:
-      - GF_SECURITY_ADMIN_PASSWORD=admin
-      - GF_USERS_ALLOW_SIGN_UP=false
+      <<: *local-network
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_PLUGINS_PREINSTALL_DISABLED: 'true'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: 'false'
     networks:
       - observability
+
+
+  langfuse-web:
+    <<: *langfuse
+    image: langfuse/langfuse:4.97.0@sha256:ed03010e8828b168dea6d14bad61550053f6ed7f60cf5e8e6bed87346bb20e9e
+    depends_on: *langfuse-dependencies
+    ports:
+      - "127.0.0.1:${LANGFUSE_LOCAL_PORT:-3001}:3000"
+    environment:
+      <<: *langfuse-environment
+      NEXTAUTH_SECRET: ${LANGFUSE_LOCAL_AUTH_SECRET:-ad-writer-demo-auth-not-for-production}
+      LANGFUSE_INIT_ORG_ID: ad-writer-demo
+      LANGFUSE_INIT_ORG_NAME: Ad Writer Demo
+      LANGFUSE_INIT_PROJECT_ID: ad-writer
+      LANGFUSE_INIT_PROJECT_NAME: Ad Writer
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_LOCAL_PUBLIC_KEY:-}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_LOCAL_SECRET_KEY:-}
+      LANGFUSE_INIT_USER_EMAIL: ${LANGFUSE_LOCAL_USER_EMAIL:-demo@example.test}
+      LANGFUSE_INIT_USER_NAME: Ad Writer Demo
+      LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_LOCAL_USER_PASSWORD:-ad-writer-demo}
+      LANGFUSE_DISABLE_SIGNUP: 'true'
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://langfuse-web:3000/api/public/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 30s
+
+  langfuse-worker:
+    <<: *langfuse
+    image: langfuse/langfuse-worker:4.97.0@sha256:4082c3b1e6af8b90c26cadf6315bab8d175fec28eb02b2240f86627a1eab968c
+    depends_on: *langfuse-dependencies
+    environment: *langfuse-environment
+
+  langfuse-postgres:
+    <<: *langfuse
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    environment:
+      POSTGRES_USER: langfuse
+      POSTGRES_PASSWORD: ${LANGFUSE_LOCAL_DB_PASSWORD:-demo-postgres}
+      POSTGRES_DB: langfuse
+    volumes:
+      - langfuse-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "langfuse", "-d", "langfuse"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  langfuse-redis:
+    <<: *langfuse
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    environment:
+      REDISCLI_AUTH: ${LANGFUSE_LOCAL_REDIS_PASSWORD:-demo-redis}
+    command: ["redis-server", "--requirepass", "${LANGFUSE_LOCAL_REDIS_PASSWORD:-demo-redis}", "--maxmemory-policy", "noeviction", "--appendonly", "yes"]
+    volumes:
+      - langfuse-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  langfuse-clickhouse:
+    <<: *langfuse
+    # Langfuse v4 needs ClickHouse >= 25.12. 26.8 currently fails Langfuse's migrations.
+    image: clickhouse/clickhouse-server:25.12@sha256:8a790dd3468db22b1d4e7b18a176f378ff5ff6053b9c48dd4ea1fa71a24c5ba6
+    user: "101:101"
+    environment:
+      CLICKHOUSE_USER: langfuse
+      CLICKHOUSE_PASSWORD: ${LANGFUSE_LOCAL_CLICKHOUSE_PASSWORD:-demo-clickhouse}
+    volumes:
+      - langfuse-clickhouse-data:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8123/ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  langfuse-storage:
+    <<: *langfuse
+    image: rustfs/rustfs@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    environment:
+      RUSTFS_ACCESS_KEY: langfuse-local
+      RUSTFS_SECRET_KEY: ${LANGFUSE_LOCAL_STORAGE_PASSWORD:-demo-object-storage}
+      RUSTFS_CONSOLE_ENABLE: 'false'
+    volumes:
+      - langfuse-storage-data:/data
+
+  langfuse-storage-init:
+    <<: *langfuse
+    image: curlimages/curl:8.17.0@sha256:935d9100e9ba842cdb060de42472c7ca90cfe9a7c96e4dacb55e79e560b3ff40
+    depends_on:
+      langfuse-storage:
+        condition: service_started
+    environment:
+      <<: *local-network
+      STORAGE_PASSWORD: ${LANGFUSE_LOCAL_STORAGE_PASSWORD:-demo-object-storage}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        bucket() {
+          curl --silent --show-error --fail --aws-sigv4 aws:amz:us-east-1:s3             --user "langfuse-local:$$STORAGE_PASSWORD" "$$@" http://langfuse-storage:9000/langfuse
+        }
+        bucket --head --output /dev/null 2>/dev/null ||
+          bucket --request PUT --retry 8 --retry-connrefused --retry-delay 2 ||
+          bucket --head
 
 volumes:
   loki-data:
   prometheus-data:
   tempo-data:
   grafana-data:
+  langfuse-postgres-data:
+  langfuse-redis-data:
+  langfuse-clickhouse-data:
+  langfuse-storage-data:
 
 networks:
   observability:
     driver: bridge
+    ipam:
+      config:
+        - subnet: ${OBSERVABILITY_SUBNET:-172.28.247.0/24}

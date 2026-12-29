@@ -1,282 +1,2446 @@
 {
-    "annotations": {
-        "list": [
-            {
-                "builtIn": 1,
-                "datasource": { "type": "grafana", "uid": "-- Grafana --" },
-                "enable": true,
-                "hide": true,
-                "iconColor": "rgba(0, 211, 255, 1)",
-                "name": "Annotations & Alerts",
-                "type": "dashboard"
-            }
-        ]
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "#338ced",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "editable": true,
+  "graphTooltip": 1,
+  "links": [
+    {
+      "title": "Langfuse",
+      "type": "link",
+      "url": "http://localhost:3001/project/ad-writer/traces",
+      "targetBlank": true,
+      "icon": "external link"
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Golden signals",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
     },
-    "editable": true,
-    "graphTooltip": 1,
-    "panels": [
-        {
-            "type": "row",
-            "title": "Overview",
-            "collapsed": false,
-            "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
-            "panels": []
-        },
-        {
-            "id": 101,
-            "type": "stat",
-            "title": "HTTP R (req/s)",
-            "gridPos": { "h": 4, "w": 6, "x": 0, "y": 1 },
-            "datasource": { "type": "prometheus", "uid": "${ds}" },
-            "fieldConfig": { "defaults": { "unit": "reqps" } },
-            "targets": [
-                {
-                    "expr": "sum(rate(http_requests_total{endpoint=~\"$http_endpoint|.*\"}[$__rate_interval]))"
-                }
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Latency",
+      "description": "95% of the ads that ended in the last minute took less than this, every round included.",
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "#0aac23"
+              },
+              {
+                "value": 30,
+                "color": "#fbb315"
+              },
+              {
+                "value": 120,
+                "color": "#dc3c3d"
+              }
             ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "–",
+          "min": 0,
+          "decimals": 1
         },
-        {
-            "id": 102,
-            "type": "stat",
-            "title": "HTTP Error ratio (%)",
-            "gridPos": { "h": 4, "w": 6, "x": 6, "y": 1 },
-            "datasource": { "type": "prometheus", "uid": "${ds}" },
-            "fieldConfig": { "defaults": { "unit": "percent" } },
-            "targets": [
-                {
-                    "expr": "sum(rate(http_requests_total{status!~\"2..\",endpoint=~\"$http_endpoint|.*\"}[$__rate_interval])) / clamp_min(sum(rate(http_requests_total{endpoint=~\"$http_endpoint|.*\"}[$__rate_interval])), 1e-9)"
-                }
-            ]
-        },
-        {
-            "id": 103,
-            "type": "stat",
-            "title": "HTTP p95 (s)",
-            "gridPos": { "h": 4, "w": 6, "x": 12, "y": 1 },
-            "datasource": { "type": "prometheus", "uid": "${ds}" },
-            "fieldConfig": { "defaults": { "unit": "s" } },
-            "targets": [
-                {
-                    "expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{endpoint=~\"$http_endpoint|.*\"}[$__rate_interval])) by (le))"
-                }
-            ]
-        },
-        {
-            "id": 104,
-            "type": "stat",
-            "title": "AI in flight",
-            "gridPos": { "h": 4, "w": 6, "x": 18, "y": 1 },
-            "datasource": { "type": "prometheus", "uid": "${ds}" },
-            "targets": [
-                {
-                    "expr": "sum(ai_requests_in_flight{endpoint=~\"$ai_endpoint|.*\"})"
-                }
-            ]
-        },
-        {
-            "type": "row",
-            "title": "Tokens (highlight)",
-            "collapsed": false,
-            "gridPos": { "h": 1, "w": 24, "x": 0, "y": 5 },
-            "panels": []
-        },
-        {
-            "id": 201,
-            "type": "stat",
-            "title": "Input tokens – selected range",
-            "gridPos": { "h": 4, "w": 6, "x": 0, "y": 6 },
-            "datasource": { "type": "prometheus", "uid": "${ds}" },
-            "targets": [
-                {
-                    "expr": "sum(increase(ai_tokens_input_total{provider=~\"$provider|.*\",model=~\"$model|.*\"}[$__range]))"
-                }
-            ]
-        },
-        {
-            "id": 202,
-            "type": "stat",
-            "title": "Output tokens – selected range",
-            "gridPos": { "h": 4, "w": 6, "x": 6, "y": 6 },
-            "datasource": { "type": "prometheus", "uid": "${ds}" },
-            "targets": [
-                {
-                    "expr": "sum(increase(ai_tokens_output_total{provider=~\"$provider|.*\",model=~\"$model|.*\"}[$__range]))"
-                }
-            ]
-        },
-        {
-            "id": 203,
-            "type": "timeseries",
-            "title": "Tokens per second by model",
-            "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 },
-            "datasource": { "type": "prometheus", "uid": "${ds}" },
-            "fieldConfig": { "defaults": { "unit": "short" } },
-            "targets": [
-                {
-                    "expr": "sum by (model) (rate(ai_tokens_input_total{provider=~\"$provider|.*\",model=~\"$model|.*\"}[$__rate_interval]))",
-                    "legendFormat": "IN – {{model}}"
-                },
-                {
-                    "expr": "sum by (model) (rate(ai_tokens_output_total{provider=~\"$provider|.*\",model=~\"$model|.*\"}[$__rate_interval]))",
-                    "legendFormat": "OUT – {{model}}"
-                }
-            ]
-        },
-        {
-            "id": 204,
-            "type": "bargauge",
-            "title": "Token IN vs OUT (last 15m)",
-            "gridPos": { "h": 8, "w": 12, "x": 0, "y": 10 },
-            "datasource": { "type": "prometheus", "uid": "${ds}" },
-            "options": { "displayMode": "basic", "min": 0 },
-            "targets": [
-                {
-                    "expr": "sum(increase(ai_tokens_input_total{provider=~\"$provider|.*\",model=~\"$model|.*\"}[15m]))",
-                    "legendFormat": "Input"
-                },
-                {
-                    "expr": "sum(increase(ai_tokens_output_total{provider=~\"$provider|.*\",model=~\"$model|.*\"}[15m]))",
-                    "legendFormat": "Output"
-                }
-            ]
-        },
-        {
-            "type": "row",
-            "title": "LLM latency & errors",
-            "collapsed": false,
-            "gridPos": { "h": 1, "w": 24, "x": 0, "y": 18 },
-            "panels": []
-        },
-        {
-            "id": 301,
-            "type": "timeseries",
-            "title": "AI latency p50/p95/p99",
-            "gridPos": { "h": 8, "w": 12, "x": 0, "y": 19 },
-            "datasource": { "type": "prometheus", "uid": "${ds}" },
-            "fieldConfig": { "defaults": { "unit": "s" } },
-            "targets": [
-                {
-                    "expr": "histogram_quantile(0.5, sum(rate(ai_request_duration_seconds_bucket{endpoint=~\"$ai_endpoint|.*\"}[$__rate_interval])) by (le))",
-                    "legendFormat": "p50"
-                },
-                {
-                    "expr": "histogram_quantile(0.95, sum(rate(ai_request_duration_seconds_bucket{endpoint=~\"$ai_endpoint|.*\"}[$__rate_interval])) by (le))",
-                    "legendFormat": "p95"
-                },
-                {
-                    "expr": "histogram_quantile(0.99, sum(rate(ai_request_duration_seconds_bucket{endpoint=~\"$ai_endpoint|.*\"}[$__rate_interval])) by (le))",
-                    "legendFormat": "p99"
-                }
-            ]
-        },
-        {
-            "id": 302,
-            "type": "timeseries",
-            "title": "Error rates (timeouts / 429 / 5xx)",
-            "gridPos": { "h": 8, "w": 12, "x": 12, "y": 19 },
-            "datasource": { "type": "prometheus", "uid": "${ds}" },
-            "targets": [
-                {
-                    "expr": "sum(rate(ai_timeout_total[$__rate_interval]))",
-                    "legendFormat": "Timeouts"
-                },
-                {
-                    "expr": "sum(rate(ai_provider_429_total[$__rate_interval]))",
-                    "legendFormat": "429s"
-                },
-                {
-                    "expr": "sum(rate(ai_provider_5xx_total[$__rate_interval]))",
-                    "legendFormat": "5xx"
-                }
-            ]
-        },
-        {
-            "id": 303,
-            "type": "heatmap",
-            "title": "AI latency heatmap",
-            "gridPos": { "h": 8, "w": 24, "x": 0, "y": 27 },
-            "datasource": { "type": "prometheus", "uid": "${ds}" },
-            "targets": [
-                {
-                    "expr": "sum(rate(ai_request_duration_seconds_bucket{endpoint=~\"$ai_endpoint|.*\"}[$__rate_interval])) by (le)"
-                }
-            ]
-        },
-        {
-            "type": "row",
-            "title": "Debug (labels quick view)",
-            "collapsed": false,
-            "gridPos": { "h": 1, "w": 24, "x": 0, "y": 35 },
-            "panels": []
-        },
-        {
-            "id": 401,
-            "type": "table",
-            "title": "Samples – ai_tokens_input_total",
-            "gridPos": { "h": 8, "w": 24, "x": 0, "y": 36 },
-            "datasource": { "type": "prometheus", "uid": "${ds}" },
-            "targets": [{ "expr": "ai_tokens_input_total" }]
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
         }
-    ],
-    "refresh": "10s",
-    "schemaVersion": 38,
-    "style": "dark",
-    "tags": ["ai", "agents", "tokens", "prometheus"],
-    "templating": {
-        "list": [
-            {
-                "name": "ds",
-                "type": "datasource",
-                "query": "prometheus",
-                "label": "Prometheus"
-            },
-            {
-                "name": "http_endpoint",
-                "type": "query",
-                "datasource": { "type": "prometheus", "uid": "${ds}" },
-                "refresh": 2,
-                "definition": "label_values(http_requests_total, endpoint)",
-                "label": "HTTP endpoint",
-                "includeAll": true,
-                "multi": true
-            },
-            {
-                "name": "ai_endpoint",
-                "type": "query",
-                "datasource": { "type": "prometheus", "uid": "${ds}" },
-                "refresh": 2,
-                "definition": "label_values(ai_request_duration_seconds_count, endpoint)",
-                "label": "AI endpoint",
-                "includeAll": true,
-                "multi": true
-            },
-            {
-                "name": "provider",
-                "type": "query",
-                "datasource": { "type": "prometheus", "uid": "${ds}" },
-                "refresh": 2,
-                "definition": "label_values(ai_tokens_input_total, provider)",
-                "label": "Provider",
-                "includeAll": true,
-                "multi": true
-            },
-            {
-                "name": "model",
-                "type": "query",
-                "datasource": { "type": "prometheus", "uid": "${ds}" },
-                "refresh": 2,
-                "definition": "label_values(ai_tokens_input_total, model)",
-                "label": "Model",
-                "includeAll": true,
-                "multi": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(ad_duration_seconds_bucket[$__rate_interval])))",
+          "legendFormat": ""
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Traffic",
+      "description": "Requests per second over the last minute. Health checks are excluded.",
+      "gridPos": {
+        "x": 6,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "#338ced"
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "–",
+          "min": 0,
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum(rate(http_requests_total{endpoint!~\"/health|/metrics\"}[$__rate_interval]))",
+          "legendFormat": ""
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Errors",
+      "description": "Share of requests that failed on our side (5xx) over the last minute. Invalid requests (4xx) are not counted: the API did its job.",
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "#0aac23"
+              },
+              {
+                "value": 0.01,
+                "color": "#fbb315"
+              },
+              {
+                "value": 0.05,
+                "color": "#dc3c3d"
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "–",
+          "min": 0,
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "((sum(rate(http_requests_total{status=~\"5..\",endpoint!~\"/health|/metrics\"}[$__rate_interval])) or vector(0)) / (sum(rate(http_requests_total{endpoint!~\"/health|/metrics\"}[$__rate_interval])) > 0))",
+          "legendFormat": ""
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Saturation",
+      "description": "Share of the API's 40 worker threads busy with a model call. At 100%, new ads wait in a queue.",
+      "gridPos": {
+        "x": 18,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "#0aac23"
+              },
+              {
+                "value": 0.7,
+                "color": "#fbb315"
+              },
+              {
+                "value": 0.95,
+                "color": "#dc3c3d"
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "–",
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum(ai_requests_in_flight) / 40",
+          "legendFormat": ""
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Time per ad",
+      "description": "From the first draft to the last review, every round included.",
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 6,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: s",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
             }
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "p50"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "p95"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          }
         ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(ad_duration_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "p50"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(ad_duration_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "p95"
+        }
+      ]
     },
-    "time": { "from": "now-6h", "to": "now" },
-    "timepicker": {
-        "refresh_intervals": ["5s", "10s", "30s", "1m", "5m", "15m"]
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Responses per second",
+      "description": "Counted when the response is sent.",
+      "gridPos": {
+        "x": 6,
+        "y": 5,
+        "w": 6,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 0,
+            "fillOpacity": 85,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "OK (2xx)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Rejected (4xx)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#fbb315"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Failed (5xx)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#dc3c3d"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum(rate(http_requests_total{status=~\"2..\",endpoint!~\"/health|/metrics\"}[$__rate_interval]))",
+          "legendFormat": "OK (2xx)"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum(rate(http_requests_total{status=~\"4..\",endpoint!~\"/health|/metrics\"}[$__rate_interval]))",
+          "legendFormat": "Rejected (4xx)"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum(rate(http_requests_total{status=~\"5..\",endpoint!~\"/health|/metrics\"}[$__rate_interval])) or vector(0)",
+          "legendFormat": "Failed (5xx)"
+        }
+      ]
     },
-    "timezone": "browser",
-    "title": "AI Agents – Ops & Tokens",
-    "version": 1
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Share of requests with errors",
+      "description": "5xx: the writer model failed or the app broke. 4xx: invalid briefs and unknown routes.",
+      "gridPos": {
+        "x": 12,
+        "y": 5,
+        "w": 6,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Failed (5xx)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#dc3c3d"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Rejected (4xx)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#fbb315"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "((sum(rate(http_requests_total{status=~\"5..\",endpoint!~\"/health|/metrics\"}[$__rate_interval])) or vector(0)) / (sum(rate(http_requests_total{endpoint!~\"/health|/metrics\"}[$__rate_interval])) > 0))",
+          "legendFormat": "Failed (5xx)"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "((sum(rate(http_requests_total{status=~\"4..\",endpoint!~\"/health|/metrics\"}[$__rate_interval])) or vector(0)) / (sum(rate(http_requests_total{endpoint!~\"/health|/metrics\"}[$__rate_interval])) > 0))",
+          "legendFormat": "Rejected (4xx)"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Model calls in progress",
+      "description": "Stacked. The dashed line marks the API's 40 worker threads.",
+      "gridPos": {
+        "x": 18,
+        "y": 5,
+        "w": 6,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 0,
+            "fillOpacity": 85,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "transparent"
+              },
+              {
+                "value": 40,
+                "color": "#dc3c3d"
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Writer"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Editor"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum(ai_requests_in_flight{endpoint=\"writer.draft_ad\"})",
+          "legendFormat": "Writer"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum(ai_requests_in_flight{endpoint=\"review.judge_ad\"})",
+          "legendFormat": "Editor"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "row",
+      "title": "Model and errors: where does the time go, and what fails?",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Model call latency by agent",
+      "description": "Includes the time a call waits in the model server's queue. The app gives up after 120 s.",
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: s",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Writer p50"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    6,
+                    6
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Writer p95"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Editor p50"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    6,
+                    6
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Editor p95"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(ai_request_duration_seconds_bucket{endpoint=\"writer.draft_ad\"}[$__rate_interval])))",
+          "legendFormat": "Writer p50"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(ai_request_duration_seconds_bucket{endpoint=\"writer.draft_ad\"}[$__rate_interval])))",
+          "legendFormat": "Writer p95"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(ai_request_duration_seconds_bucket{endpoint=\"review.judge_ad\"}[$__rate_interval])))",
+          "legendFormat": "Editor p50"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(ai_request_duration_seconds_bucket{endpoint=\"review.judge_ad\"}[$__rate_interval])))",
+          "legendFormat": "Editor p95"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "bargauge",
+      "title": "Responses by code",
+      "description": "In the selected time range. 422: invalid brief. 404 and 405: unknown route or method. 502: the writer model failed.",
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "min": 0,
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#338ced"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "displayMode": "basic",
+        "text": {
+          "valueSize": 16,
+          "titleSize": 13
+        },
+        "orientation": "horizontal",
+        "showUnfilled": false,
+        "valueMode": "text",
+        "namePlacement": "left",
+        "minVizHeight": 16,
+        "maxVizHeight": 28,
+        "sizing": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sort_desc(sum by (status) (increase(http_requests_total{endpoint!~\"/health|/metrics\"}[$__range])) > 0)",
+          "legendFormat": "{{status}}",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Model errors per minute",
+      "description": "A failed writer call fails the ad (502). A failed editor call leaves that round to the rules.",
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 0,
+            "fillOpacity": 85,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "No model errors in this range"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "APITimeoutError"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              },
+              {
+                "id": "displayName",
+                "value": "Timeout"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "APIConnectionError"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              },
+              {
+                "id": "displayName",
+                "value": "No connection"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "InternalServerError"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              },
+              {
+                "id": "displayName",
+                "value": "Server error (5xx)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "RateLimitError"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              },
+              {
+                "id": "displayName",
+                "value": "Rate limited (429)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "BadRequestError"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e24d8b"
+                }
+              },
+              {
+                "id": "displayName",
+                "value": "Bad request (400)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "InvalidModelOutput"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#0aac23"
+                }
+              },
+              {
+                "id": "displayName",
+                "value": "Unusable reply"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "EmptyModelOutput"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9887ef"
+                }
+              },
+              {
+                "id": "displayName",
+                "value": "Empty reply"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum by (error_type) (rate(ai_request_errors_total[$__rate_interval])) * 60",
+          "legendFormat": "{{error_type}}"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Model calls per minute by duration",
+      "description": "The lighter the bar, the slower the calls. Light bars growing means that calls are queueing.",
+      "gridPos": {
+        "x": 12,
+        "y": 22,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 0,
+            "fillOpacity": 85,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Under 5 s"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#1757ac"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "5 to 20 s"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#257de0"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "20 to 60 s"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#6aabf1"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Over 60 s"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#cce3fd"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum(rate(ai_request_duration_seconds_bucket{le=\"5.0\"}[$__rate_interval])) * 60",
+          "legendFormat": "Under 5 s"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "(sum(rate(ai_request_duration_seconds_bucket{le=\"20.0\"}[$__rate_interval])) - sum(rate(ai_request_duration_seconds_bucket{le=\"5.0\"}[$__rate_interval]))) * 60",
+          "legendFormat": "5 to 20 s"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "(sum(rate(ai_request_duration_seconds_bucket{le=\"60.0\"}[$__rate_interval])) - sum(rate(ai_request_duration_seconds_bucket{le=\"20.0\"}[$__rate_interval]))) * 60",
+          "legendFormat": "20 to 60 s"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "(sum(rate(ai_request_duration_seconds_bucket{le=\"+Inf\"}[$__rate_interval])) - sum(rate(ai_request_duration_seconds_bucket{le=\"60.0\"}[$__rate_interval]))) * 60",
+          "legendFormat": "Over 60 s"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "type": "row",
+      "title": "Quality: are the ads any good?",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 16,
+      "type": "stat",
+      "title": "Ads finished",
+      "description": "Ads that ended in the selected time range, whatever the outcome.",
+      "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "#338ced"
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "–",
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum(increase(ad_results_total[$__range]))",
+          "legendFormat": ""
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "type": "stat",
+      "title": "Approval rate",
+      "description": "Share of ads approved before running out of rounds, in the selected time range.",
+      "gridPos": {
+        "x": 0,
+        "y": 35,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "#dc3c3d"
+              },
+              {
+                "value": 0.5,
+                "color": "#fbb315"
+              },
+              {
+                "value": 0.8,
+                "color": "#0aac23"
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "noValue": "–",
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum(increase(ad_results_total{status=\"approved\"}[$__range])) / (sum(increase(ad_results_total[$__range])) > 0)",
+          "legendFormat": ""
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "Ads per minute by outcome",
+      "description": "Out of rounds: the API returned the last draft although the reviewer never approved it.",
+      "gridPos": {
+        "x": 4,
+        "y": 31,
+        "w": 10,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 0,
+            "fillOpacity": 85,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Approved"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#0aac23"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Out of rounds"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#fbb315"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Failed"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#dc3c3d"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum(rate(ad_results_total{status=\"approved\"}[$__rate_interval])) * 60",
+          "legendFormat": "Approved"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum(rate(ad_results_total{status=\"max_rounds_reached\"}[$__rate_interval])) * 60",
+          "legendFormat": "Out of rounds"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum(rate(ad_results_total{status=\"failed\"}[$__rate_interval])) * 60",
+          "legendFormat": "Failed"
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "type": "bargauge",
+      "title": "Why drafts are sent back",
+      "description": "Drafts per reason in the selected time range; one draft can have several. Length and terms are checked by rules. The rest are editor scores below 4.",
+      "gridPos": {
+        "x": 14,
+        "y": 31,
+        "w": 10,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#338ced"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "too_long"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Too long"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "missing_term"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Term missing"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "banned_term"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Banned term"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "objective"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Objective"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "audience"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Audience"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "medium"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Medium"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "tone"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Tone"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "accuracy"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Accuracy"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "displayMode": "basic",
+        "text": {
+          "valueSize": 16,
+          "titleSize": 13
+        },
+        "orientation": "horizontal",
+        "showUnfilled": false,
+        "valueMode": "text",
+        "namePlacement": "left",
+        "minVizHeight": 16,
+        "maxVizHeight": 28,
+        "sizing": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sort_desc(sum by (reason) (increase(ad_rejections_total[$__range])) > 0)",
+          "legendFormat": "{{reason}}",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "type": "bargauge",
+      "title": "Average editor score",
+      "description": "From 1 to 5 per criterion, over every draft in the selected time range. Approval needs 4 or more in each.",
+      "gridPos": {
+        "x": 0,
+        "y": 39,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 1,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#338ced"
+          },
+          "max": 5
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "objective"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Objective"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "audience"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Audience"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "medium"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Medium"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "tone"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Tone"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "accuracy"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Accuracy"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "displayMode": "basic",
+        "text": {
+          "valueSize": 16,
+          "titleSize": 13
+        },
+        "orientation": "horizontal",
+        "showUnfilled": false,
+        "valueMode": "text",
+        "namePlacement": "left",
+        "minVizHeight": 16,
+        "maxVizHeight": 28,
+        "sizing": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sort(sum by (criterion) (increase(ad_editor_score_sum[$__range])) / (sum by (criterion) (increase(ad_editor_score_count[$__range])) > 0))",
+          "legendFormat": "{{criterion}}",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "type": "bargauge",
+      "title": "Rounds needed per ad",
+      "description": "Finished ads by number of writer and reviewer rounds, in the selected time range.",
+      "gridPos": {
+        "x": 12,
+        "y": 39,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#338ced"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "displayMode": "basic",
+        "text": {
+          "valueSize": 16,
+          "titleSize": 13
+        },
+        "orientation": "horizontal",
+        "showUnfilled": false,
+        "valueMode": "text",
+        "namePlacement": "left",
+        "minVizHeight": 16,
+        "maxVizHeight": 28,
+        "sizing": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum(increase(ad_rounds_bucket{le=\"1.0\"}[$__range]))",
+          "legendFormat": "1 round",
+          "instant": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum(increase(ad_rounds_bucket{le=\"2.0\"}[$__range])) - sum(increase(ad_rounds_bucket{le=\"1.0\"}[$__range]))",
+          "legendFormat": "2 rounds",
+          "instant": true
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum(increase(ad_rounds_bucket{le=\"3.0\"}[$__range])) - sum(increase(ad_rounds_bucket{le=\"2.0\"}[$__range]))",
+          "legendFormat": "3 rounds",
+          "instant": true
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum(increase(ad_rounds_bucket{le=\"4.0\"}[$__range])) - sum(increase(ad_rounds_bucket{le=\"3.0\"}[$__range]))",
+          "legendFormat": "4 rounds",
+          "instant": true
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum(increase(ad_rounds_bucket{le=\"5.0\"}[$__range])) - sum(increase(ad_rounds_bucket{le=\"4.0\"}[$__range]))",
+          "legendFormat": "5 rounds",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "type": "row",
+      "title": "Tokens",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 46,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 23,
+      "type": "timeseries",
+      "title": "Tokens per second",
+      "description": "Input: prompts sent. Output: text generated, the part that costs GPU time.",
+      "gridPos": {
+        "x": 0,
+        "y": 47,
+        "w": 16,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false,
+            "axisSoftMin": 0,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Input"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Output"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum(rate(ai_tokens_input_total{model=~\"$model\"}[$__rate_interval]))",
+          "legendFormat": "Input"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum(rate(ai_tokens_output_total{model=~\"$model\"}[$__rate_interval]))",
+          "legendFormat": "Output"
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "type": "bargauge",
+      "title": "Tokens used",
+      "description": "In the selected time range.",
+      "gridPos": {
+        "x": 16,
+        "y": 47,
+        "w": 8,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${ds}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 1,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#338ced"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Input"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Output"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "displayMode": "basic",
+        "text": {
+          "valueSize": 16,
+          "titleSize": 13
+        },
+        "orientation": "horizontal",
+        "showUnfilled": false,
+        "valueMode": "text",
+        "namePlacement": "left",
+        "minVizHeight": 16,
+        "maxVizHeight": 28,
+        "sizing": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum(increase(ai_tokens_input_total{model=~\"$model\"}[$__range]))",
+          "legendFormat": "Input",
+          "instant": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${ds}"
+          },
+          "expr": "sum(increase(ai_tokens_output_total{model=~\"$model\"}[$__range]))",
+          "legendFormat": "Output",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "type": "row",
+      "title": "Investigate: which ads, and why?",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 54,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 26,
+      "type": "table",
+      "title": "Latest ads",
+      "description": "Click an ID to follow the trace in Tempo, or a status to open Langfuse and read each prompt, reply and score. A blank status means that the ad failed.",
+      "gridPos": {
+        "x": 0,
+        "y": 55,
+        "w": 12,
+        "h": 11
+      },
+      "datasource": {
+        "type": "tempo",
+        "uid": "ad-writer-tempo"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "left"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Duration"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "ns"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Span ID"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Trace"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ad.rounds"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Rounds"
+              },
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ad.status"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Status"
+              },
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open in Langfuse",
+                    "targetBlank": true,
+                    "url": "http://localhost:3001/project/ad-writer/traces/${__data.fields.traceIdHidden}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^(name|Name|traceService|traceName|Trace Service|Trace Name)$/"
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom.viz",
+                "value": true
+              },
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "Start time",
+            "desc": true
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "ad-writer-tempo"
+          },
+          "queryType": "traceql",
+          "query": "{name=\"workflow.write_ad\"} | select(span.ad.status, span.ad.rounds) with (most_recent=true)",
+          "limit": 50,
+          "spss": 1,
+          "tableType": "spans"
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "type": "logs",
+      "title": "Warnings and errors",
+      "description": "Expand a line to open its trace in Tempo or Langfuse. Empty when nothing went wrong.",
+      "gridPos": {
+        "x": 12,
+        "y": 55,
+        "w": 12,
+        "h": 11
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "ad-writer-loki"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No warnings or errors in this range"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "dedupStrategy": "none",
+        "showLabels": false
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "ad-writer-loki"
+          },
+          "expr": "{service_name=\"ad-writer\", level!=\"INFO\"} | json | line_format \"{{.body}} {{.attributes_error_type}} trace={{.traceid}}\"",
+          "queryType": "range",
+          "maxLines": 200
+        }
+      ]
+    }
+  ],
+  "refresh": "10s",
+  "schemaVersion": 38,
+  "tags": [
+    "ai",
+    "agents"
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "ds",
+        "type": "datasource",
+        "query": "prometheus",
+        "label": "Prometheus",
+        "hide": 2
+      },
+      {
+        "name": "model",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${ds}"
+        },
+        "refresh": 2,
+        "label": "Model (tokens)",
+        "definition": "label_values(ai_tokens_input_total, model)",
+        "query": {
+          "query": "label_values(ai_tokens_input_total, model)",
+          "qryType": 1,
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "includeAll": true,
+        "multi": true
+      }
+    ]
+  },
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "5s",
+      "10s",
+      "30s",
+      "1m",
+      "5m",
+      "15m"
+    ]
+  },
+  "timezone": "browser",
+  "title": "Ad writer agents",
+  "uid": "ad-writer",
+  "version": 1
 }

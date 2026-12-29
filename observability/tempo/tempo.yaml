@@ -1,39 +1,31 @@
+# Single-binary Tempo 3.x for the local demo. Alloy sends OTLP/HTTP on 4318.
+stream_over_http_enabled: true
+
 server:
   http_listen_port: 3200
   grpc_listen_port: 9095
 
 distributor:
   receivers:
-    jaeger:
-      protocols:
-        thrift_http:
-        grpc:
-        thrift_binary:
-        thrift_compact:
-    zipkin:
     otlp:
       protocols:
         grpc:
           endpoint: 0.0.0.0:4317
         http:
           endpoint: 0.0.0.0:4318
-    opencensus:
-
-ingester:
-  max_block_duration: 5m
-
-compactor:
-  compaction:
-    block_retention: 1h
 
 storage:
   trace:
     backend: local
+    wal:
+      path: /var/tempo/wal
     local:
-      path: /tmp/tempo/traces
-    pool:
-      max_workers: 100
-      queue_depth: 10000
+      path: /var/tempo/blocks
 
-# overrides:
-#   per_tenant_override_config: /etc/tempo-overrides.yaml
+overrides:
+  defaults:
+    global:
+      max_bytes_per_trace: 5000000
+
+usage_report:
+  reporting_enabled: false

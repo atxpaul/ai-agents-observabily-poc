@@ -1,6 +1,0 @@
-overrides:
-  # Maximum number of traces per user
-  max_traces_per_user: 10000
-  
-  # Maximum size of a single trace
-  max_bytes_per_trace: 5000000

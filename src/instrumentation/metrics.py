@@ -2,6 +2,9 @@
 from prometheus_client import Counter, Histogram, Gauge, generate_latest, REGISTRY
 from opentelemetry import metrics
 
+# Reaches past the 120 s provider timeout, so slow calls under load stay measurable.
+LATENCY_BUCKETS = [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300, 600]
+
 
 def setup_prometheus_metrics():
     """Setup Prometheus metrics for infrastructure."""
@@ -15,7 +18,8 @@ def setup_prometheus_metrics():
     request_duration = Histogram(
         'http_request_duration_seconds',
         'HTTP request duration',
-        ['method', 'endpoint']
+        ['method', 'endpoint'],
+        buckets=LATENCY_BUCKETS
     )
 
     return request_counter, request_duration
@@ -68,7 +72,7 @@ _ai_request_duration_seconds = Histogram(
     'ai_request_duration_seconds',
     'AI request duration in seconds',
     ['endpoint'],
-    buckets=[0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0]
+    buckets=LATENCY_BUCKETS
 )
 
 _ai_agent_runs_total = Counter(
@@ -88,6 +92,58 @@ _ai_requests_in_flight = Gauge(
     'Current AI requests in flight',
     ['endpoint']
 )
+
+
+_ad_results_total = Counter('ad_results_total', 'Ads by outcome', ['status'])
+
+_ad_duration_seconds = Histogram(
+    'ad_duration_seconds',
+    'Time to produce an ad, from the first draft to the last review',
+    ['status'],
+    buckets=LATENCY_BUCKETS
+)
+
+_ad_rounds = Histogram('ad_rounds', 'Writer and reviewer rounds per ad', buckets=[1, 2, 3, 4, 5])
+
+_ad_rejections_total = Counter(
+    'ad_rejections_total',
+    'Reasons why the reviewer sent a draft back; one draft can have several',
+    ['reason']
+)
+
+_ad_editor_score = Histogram(
+    'ad_editor_score',
+    'Editor model score per draft and criterion, from 1 to 5',
+    ['criterion'],
+    buckets=[1, 2, 3, 4, 5]
+)
+
+# Start every outcome at zero: increase() misses the first event of a new series.
+for _status in ('approved', 'max_rounds_reached', 'failed'):
+    _ad_results_total.labels(status=_status)
+
+
+class AdMetrics:
+    """Outcome and quality of the ads."""
+
+    @staticmethod
+    def record_ad(status: str, duration_seconds: float, rounds: int | None = None):
+        """Record a finished ad; rounds is None when it failed."""
+        _ad_results_total.labels(status=status).inc()
+        _ad_duration_seconds.labels(status=status).observe(duration_seconds)
+        if rounds is not None:
+            _ad_rounds.observe(rounds)
+
+    @staticmethod
+    def record_rejection(reason: str):
+        _ad_rejections_total.labels(reason=reason).inc()
+
+    @staticmethod
+    def record_score(criterion: str, score: int):
+        _ad_editor_score.labels(criterion=criterion).observe(score)
+
+
+ad_metrics = AdMetrics()
 
 
 class AIMetrics:
