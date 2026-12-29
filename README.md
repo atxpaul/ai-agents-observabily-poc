@@ -76,9 +76,29 @@ docker compose --env-file docker/langfuse.local.env.example \
 
 ## Explore the same run in LGTM and Langfuse
 
-Open the **Ad writer agents** dashboard in Grafana for API latency, outcomes and model metrics. Use the response's `trace_id` in Tempo and to search correlated Loki logs. Prometheus receives application metrics via Alloy. The app also exposes `/metrics`.
+Open the **Ad writer agents** dashboard in Grafana. It starts with the four golden signals (latency, traffic, errors and saturation), followed by model calls, ad quality (outcomes, editor scores and why drafts are sent back), tokens, and the latest ads and warnings with links to their traces. Use the response's `trace_id` in Tempo and to search correlated Loki logs. Prometheus receives application metrics via Alloy. The app also exposes `/metrics`.
 
 Alloy sends operational traces, logs and metrics to LGTM. The optional Langfuse exporter sends the marked request, workflow, agent, tool and generation spans. Both destinations share a trace ID. The trace input is the brief and its output is the final ad and status. Each round adds `agent.write` with its `writer.draft_ad` generation, then `agent.review` with `tool.check_constraints` and the `review.judge_ad` generation. Langfuse shows each generation as a chat (system prompt, user prompt and reply) with the model parameters and token usage; the editor's reply holds its scores. Replies the app rejects are marked with level `WARNING`. Filter the Tracing view by type `GENERATION` to list only the model calls.
+
+### Product dashboard in Langfuse
+
+Grafana answers whether the service works; this dashboard answers whether the ads are any good. With the stack up, create it once per Langfuse project (and again after deleting the volumes):
+
+```bash
+python observability/langfuse/product_dashboard.py
+```
+
+It prints the links to the **Ad Writer: product review** dashboard and to the **Ads to review by a person** queue. Read it from top to bottom; each row answers one question:
+
+1. **Can we publish what it writes?** Ads ready to publish, ready first time, ads written and the wait.
+2. **What should we fix first?** The problems left in the final ads, and those of the first drafts: length, required or banned words, or an editor criterion scored below 4.
+3. **Where does it work?** Results and remaining problems by channel, worst channel first.
+4. **Is it improving, and is it used?** Ads ready to publish and ads written over time.
+5. **Do people agree?** The scores people give in the review queue.
+
+All quality figures are the AI editor's own opinion until people score some ads. The script puts the latest approved and rejected ads in the review queue; scoring them from 1 to 5 fills in **What do people think of the ads?**. The queue mixes approved and rejected ads on purpose, so its average does not describe all ads. Run it again to queue newer ads, or with `--replace` to rebuild the dashboard after editing its tiles in the script.
+
+The figures are scores that the API sends to Langfuse when an ad finishes, so ads written before this feature have none. The problems are categorical scores, `first_draft_problem` and `final_ad_problem`, one per problem. The local profile enables it through `LANGFUSE_LOCAL_URL`. For an API running outside Compose, set `LANGFUSE_SCORES_URL=http://127.0.0.1:3001`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`. Without `LANGFUSE_SCORES_URL` no scores are sent. The free-text medium is grouped into a channel tag (`CHANNELS` in `src/brief.py`).
 
 ### Use a hosted Langfuse project
 
@@ -106,23 +126,15 @@ Model choice and telemetry routing are independent. The rule checks and the appr
 | `lmstudio` | An LM Studio server, using its OpenAI-compatible chat endpoint (`LMSTUDIO_BASE_URL`, default `http://127.0.0.1:1234/v1`). | `qwen3-8b` |
 | `openai` | OpenAI, using `OPENAI_API_KEY` from the environment. | `gpt-4o-mini` |
 
-### Run Ollama locally
+### Use Ollama
 
-Use an existing Ollama server, or start the optional Compose service:
-
-```bash
-docker compose -f docker/docker-compose.observability.yml --profile ollama up -d --wait ollama
-docker compose -f docker/docker-compose.observability.yml --profile ollama exec \
-  -e OLLAMA_HOST=127.0.0.1:11434 ollama ollama pull qwen2.5:0.5b
-```
-
-If Ollama is installed directly on the host, run the same `ollama pull qwen2.5:0.5b` with its CLI. Download the model once before running the API. Compose stores models in a persistent volume and binds Ollama to loopback on port 11434.
+Compose does not run a model server. Install [Ollama](https://ollama.com) on the host and download the model once with `ollama pull qwen2.5:0.5b`, then run the API:
 
 ```bash
 LLM_PROVIDER=ollama uv run --locked uvicorn src.main:app --host 0.0.0.0 --port 8765
 ```
 
-Use `MODEL_NAME` to select another model installed in Ollama. Override `OLLAMA_BASE_URL` if Ollama is listening elsewhere, including the `/v1` path. Its default is `http://127.0.0.1:11434/v1`. No OpenAI key is needed. The Ollama service and the local or hosted Langfuse options can be used together.
+Use `MODEL_NAME` to select another model installed in Ollama. Override `OLLAMA_BASE_URL` if Ollama is listening elsewhere, including the `/v1` path. Its default is `http://127.0.0.1:11434/v1`. No OpenAI key is needed. To run the API in Compose instead, set `LLM_PROVIDER=ollama` and `MODEL_NAME` in the environment file; the container reaches Ollama at `http://host.docker.internal:11434/v1`.
 
 To use OpenAI, set `LLM_PROVIDER=openai` and supply `OPENAI_API_KEY`. If a provider call fails, the app logs a warning with the error type, marks the generation span as an error and increments `ai_request_errors_total`; an editor failure falls back to the rules and a writer failure returns 502. The stub reports simulated token usage (word counts) under the model name `ad-writer-stub`, so the token panels and the Langfuse generation have data without a model server. Use Ollama or OpenAI for real counts.
 
@@ -136,4 +148,14 @@ With `lmstudio`, `MODEL_NO_THINK` defaults to `true` and appends Qwen3's `/no_th
 LLM_PROVIDER=stub uv run --locked python -m unittest discover -s tests -v
 ```
 
-The tests cover the revision loop and its round limit, editor feedback reaching the writer, the rule checks, brief validation (including its HTTP metrics), writer and editor failures, rejection of invalid model replies, the trace hierarchy with its Langfuse input and output, the providers and the dashboard variables. The tests set `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER` and `OTEL_LOGS_EXPORTER` to `none`, which the app honours, so they send no telemetry to a running stack even when a local `.env` sets OTLP endpoints. CI also validates the Compose file and the dashboard JSON. GitHub Actions runs the same suite using the locked dependencies.
+The tests cover the revision loop and its round limit, editor feedback reaching the writer, the rule checks, brief validation (including its HTTP metrics), writer and editor failures, rejection of invalid model replies, the trace hierarchy with its Langfuse input and output, the product scores, the providers and the dashboard variables. The tests set `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER` and `OTEL_LOGS_EXPORTER` to `none`, which the app honours, and clear `LANGFUSE_SCORES_URL`, so they send no telemetry to a running stack even when a local `.env` sets OTLP endpoints. CI also validates the Compose file and the dashboard JSON. GitHub Actions runs the same suite using the locked dependencies.
+
+### Load test
+
+With the stack running, put the API under load and watch the dashboard:
+
+```bash
+python tests/load_test.py --users 50 --rps 50 --seconds 180
+```
+
+`--users` request ads and wait for each one, so the model server limits how many finish. `--rps` adds quick requests that never reach the model, two thirds of them invalid. Requests in progress finish after `--seconds`, which can take some minutes more. The API runs 40 ads at a time and queues the rest, so load alone slows ads down rather than failing them. To see model failures (502), stop the model server for a moment during the test. Each ad leaves a trace in Langfuse and Tempo.

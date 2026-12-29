@@ -8,6 +8,16 @@ datasources:
     access: proxy
     url: http://loki:3100
     isDefault: false
+    jsonData:
+      # Link the trace ID of a log line: raw OTLP JSON, or the "trace=" suffix the dashboard prints.
+      derivedFields:
+        - name: Open in Tempo
+          matcherRegex: '(?:"traceid":"|trace=)(\w+)'
+          datasourceUid: ad-writer-tempo
+          url: '$${__value.raw}'
+        - name: Open in Langfuse
+          matcherRegex: '(?:"traceid":"|trace=)(\w+)'
+          url: 'http://localhost:3001/project/ad-writer/traces/$${__value.raw}'
 
   # LGTM Stack - Prometheus
   - name: Ad Writer Prometheus

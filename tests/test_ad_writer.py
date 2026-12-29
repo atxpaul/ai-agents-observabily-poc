@@ -1,3 +1,4 @@
+import inspect
 import json
 import os
 import re
@@ -8,6 +9,7 @@ from unittest.mock import MagicMock, patch
 # Tests must not send telemetry to a running stack, whatever a local .env configures.
 for _signal in ("TRACES", "METRICS", "LOGS"):
     os.environ[f"OTEL_{_signal}_EXPORTER"] = "none"
+os.environ["LANGFUSE_SCORES_URL"] = ""
 
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
@@ -16,9 +18,10 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from prometheus_client import REGISTRY
 
-from src.agents.reviewer import check_constraints
-from src.brief import AdBrief
+from src.agents.reviewer import check_constraints, review
+from src.brief import AdBrief, Round
 from src.config import Config
+from src.instrumentation.scores import PROBLEMS, _send, ad_problems, ad_scores, send_scores
 from src.llm import CRITERIA, WRITER_PROMPT, get_llm, judge_ad, system_prompt, write_ad
 from src.main import app
 
@@ -132,6 +135,29 @@ class AdWorkflowTests(unittest.TestCase):
         # Readable non-ASCII text for the model and in Langfuse.
         self.assertIn("cancelación de ruido", generation.attributes["langfuse.observation.input"])
 
+    def test_outcomes_rejections_and_scores_are_counted(self):
+        def sample(name, **labels):
+            return REGISTRY.get_sample_value(name, labels) or 0
+
+        series = [
+            ("ad_results_total", {"status": "approved"}, 1),
+            ("ad_results_total", {"status": "failed"}, 1),
+            ("ad_duration_seconds_count", {"status": "approved"}, 1),
+            ("ad_rejections_total", {"reason": "missing_term"}, 1),
+            ("ad_editor_score_count", {"criterion": "tone"}, 2),
+        ]
+        before = [sample(name, **labels) for name, labels, _ in series]
+        self.run_brief(example("headphones_instagram"))
+        with patch("src.agents.writer.write_ad", return_value=None):
+            self.assertEqual(self.client.post("/run", json=example("bike_billboard")).status_code, 502)
+        for (name, labels, change), value in zip(series, before):
+            self.assertEqual(sample(name, **labels), value + change, (name, labels))
+
+    def test_health_and_metrics_do_not_wait_for_worker_threads(self):
+        for route in app.routes:
+            if getattr(route, "path", None) in ("/health", "/metrics"):
+                self.assertTrue(inspect.iscoroutinefunction(route.endpoint), route.path)
+
     def test_invalid_briefs_are_rejected_and_counted(self):
         def rejected():
             return REGISTRY.get_sample_value(
@@ -149,20 +175,85 @@ class AdWorkflowTests(unittest.TestCase):
         self.assertEqual(rejected(), before + 4)
 
 
+class ProductScoreTests(unittest.TestCase):
+    ROUNDS = [
+        Round(round=1, draft="a", approved=False, issues=["Too long"], feedback="Shorter",
+              scores=dict.fromkeys(CRITERIA, 3), review_source="model"),
+        Round(round=2, draft="b", approved=True, issues=[], feedback=None,
+              scores=dict.fromkeys(CRITERIA, 4) | {"tone": 5}, review_source="model"),
+    ]
+
+    def test_scores_compare_the_first_draft_with_the_final_ad(self):
+        scores = {name: value for name, (_, value) in ad_scores(self.ROUNDS, 12.34).items()}
+        self.assertEqual(scores, {
+            "approved": 1, "ready_to_use_pct": 100, "right_first_time_pct": 0, "rounds": 2, "wait_seconds": 12.3,
+            "quality_first_draft": 3, "quality_final_ad": 4.2,
+            "objective": 4, "audience": 4, "medium": 4, "tone": 5, "accuracy": 4,
+        })
+
+    def test_no_editor_opinion_is_invented_when_the_editor_failed(self):
+        failed = self.ROUNDS[0].model_copy(update={"scores": None, "review_source": "fallback"})
+        self.assertEqual(set(ad_scores([failed], 1)), {
+            "approved", "ready_to_use_pct", "right_first_time_pct", "rounds", "wait_seconds"})
+
+    def test_each_problem_of_the_first_and_final_drafts_is_sent(self):
+        brief = AdBrief.model_validate(example("headphones_instagram") | {"max_words": 3, "must_avoid": []})
+        with patch("src.agents.reviewer.judge_ad", return_value=(dict.fromkeys(CRITERIA, 4) | {"tone": 2}, "Warmer")):
+            first = review(brief, "Uno dos tres cuatro.", 1)
+        self.assertNotIn("reasons", first.model_dump())
+        problems = ad_problems([first, self.ROUNDS[1]])
+        self.assertEqual(problems, [("first_draft_problem", problem) for problem in (
+            "Too long", "Required words missing", "Wrong tone")])
+        with patch.object(Config, "LANGFUSE_SCORES_URL", "http://langfuse.test"), \
+                patch("urllib.request.urlopen") as urlopen:
+            _send("0" * 32, {}, problems)
+        bodies = [json.loads(call.args[0].data) for call in urlopen.call_args_list]
+        self.assertEqual([body["value"] for body in bodies], [problem for _, problem in problems])
+        self.assertEqual(len({body["id"] for body in bodies}), 3)
+
+    def test_every_editor_criterion_has_a_problem_name(self):
+        self.assertLessEqual(set(CRITERIA), set(PROBLEMS))
+
+    def test_nothing_is_sent_unless_configured(self):
+        with patch("src.instrumentation.scores._sender") as sender:
+            send_scores("0" * 32, self.ROUNDS, 1)
+            sender.submit.assert_not_called()
+            with patch.object(Config, "LANGFUSE_SCORES_URL", "http://langfuse.test"):
+                send_scores("0" * 32, self.ROUNDS, 1)
+            sender.submit.assert_called_once()
+
+    def test_an_unreachable_langfuse_is_only_logged(self):
+        with patch.object(Config, "LANGFUSE_SCORES_URL", "http://langfuse.test"), \
+                patch("urllib.request.urlopen", side_effect=OSError("down")) as urlopen, \
+                self.assertLogs("ad-writer", "WARNING"):
+            _send("0" * 32, ad_scores(self.ROUNDS, 1))
+        urlopen.assert_called_once()
+
+    def test_the_medium_is_grouped_into_a_channel(self):
+        brief = example("headphones_instagram")
+        for medium, channel in {
+            "Publicación de Instagram": "social", "Cuña de radio local": "audio",
+            "Valla publicitaria en autopista": "outdoor", "Newsletter mensual": "email",
+            "Anuncio de TV": "video", "Folleto en el buzón": "other",
+        }.items():
+            with self.subTest(medium=medium):
+                self.assertEqual(AdBrief(**brief | {"medium": medium}).channel, channel)
+
+
 class ConstraintTests(unittest.TestCase):
     def brief(self, **changes) -> AdBrief:
         return AdBrief.model_validate(example("headphones_instagram") | changes)
 
     def test_word_limit(self):
         issues = check_constraints(self.brief(max_words=3, must_include=[], must_avoid=[]), "Uno dos tres cuatro.")
-        self.assertEqual(issues, ["The ad has 4 words; the limit is 3: remove at least 1."])
+        self.assertEqual(issues, {"too_long": "The ad has 4 words; the limit is 3: remove at least 1."})
 
     def test_terms_match_whole_words_ignoring_case(self):
         brief = self.brief(must_include=["ruido"], must_avoid=["barato"])
-        self.assertEqual(check_constraints(brief, "Un mundo menos ruidoso y BARATO."), [
-            "Include: ruido.", "Remove: barato.",
-        ])
-        self.assertEqual(check_constraints(brief, "Adiós al Ruido."), [])
+        self.assertEqual(check_constraints(brief, "Un mundo menos ruidoso y BARATO."), {
+            "missing_term": "Include: ruido.", "banned_term": "Remove: barato.",
+        })
+        self.assertEqual(check_constraints(brief, "Adiós al Ruido."), {})
 
 
 class ModelReplyTests(unittest.TestCase):

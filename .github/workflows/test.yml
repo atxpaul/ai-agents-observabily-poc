@@ -23,7 +23,7 @@ jobs:
         run: |
           docker compose -f docker/docker-compose.observability.yml config -q
           docker compose --env-file docker/langfuse.local.env.example \
-            -f docker/docker-compose.observability.yml --profile ollama config -q
+            -f docker/docker-compose.observability.yml config -q
           docker compose --env-file docker/langfuse.local.env.example \
             --env-file docker/lmstudio.local.env.example \
             -f docker/docker-compose.observability.yml config -q

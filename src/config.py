@@ -23,4 +23,8 @@ class Config:
     MODEL_NO_THINK = (
         os.getenv("MODEL_NO_THINK") or ("true" if LLM_PROVIDER == "lmstudio" else "false")
     ).strip().lower() == "true"
+    # Where to send the product scores of each ad, e.g. http://127.0.0.1:3001. Empty disables it.
+    LANGFUSE_SCORES_URL = os.getenv("LANGFUSE_SCORES_URL") or None
+    LANGFUSE_PUBLIC_KEY = os.getenv("LANGFUSE_PUBLIC_KEY", "")
+    LANGFUSE_SECRET_KEY = os.getenv("LANGFUSE_SECRET_KEY", "")
     OPENAI_API_KEY = os.getenv("OPENAI_API_KEY") or None
